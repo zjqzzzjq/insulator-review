@@ -1,0 +1,23 @@
+[
+  {
+    "checkpoint": "epoch0.pt",
+    "epochIndex": 0,
+    "checkpointAliases": [
+      "best.pt",
+      "last.pt"
+    ],
+    "graphSha256": "b74965300a14ce038037a00a49ef032719c5a7d736e205b8365ef870b8fd7267",
+    "modelVersion": "50ccae1e129c212296a1aff2",
+    "weightSha256": "50ccae1e129c212296a1aff22a05f3f72bfd901d05341583f5ee80ea37f91648",
+    "file": "50ccae1e129c212296a1aff22a05f3f72bfd901d05341583f5ee80ea37f91648.onnx",
+    "inputSize": 1280,
+    "classes": 1,
+    "outputShape": [
+      1,
+      5,
+      33600
+    ],
+    "ultralytics": "8.4.213",
+    "map50": null
+  }
+]

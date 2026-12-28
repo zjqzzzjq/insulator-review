@@ -1,0 +1,13 @@
+target/
+__pycache__/
+*.pyc
+.venv/
+.idea/
+.env
+.env.*
+*.log
+data/cplid/
+data/cplid.zip
+python/dataset/images/
+python/output/
+runs/

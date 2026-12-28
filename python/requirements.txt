@@ -1,0 +1,6 @@
+# Install a PyTorch build appropriate for your GPU/CPU before these dependencies.
+ultralytics==8.4.213
+onnx==1.24.0
+onnxruntime==1.32.0
+PyYAML>=6,<7
+

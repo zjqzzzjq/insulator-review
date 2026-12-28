@@ -1,1 +1,4 @@
-乙方负责部分_完整交付.zip filter=lfs diff=lfs merge=lfs -text
+* text=auto
+*.jar binary
+*.pt binary
+*.onnx binary

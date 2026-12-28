@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.insulator.detect.mapper.DetectMapper">
+  <select id="taskForImage" resultType="long">
+    SELECT task_id FROM inspection_image WHERE image_id=#{id}
+  </select>
+  <select id="lockTask" resultType="string">
+    SELECT task_state FROM inspection_task WHERE task_id=#{id} FOR UPDATE
+  </select>
+  <select id="lockImage" resultType="long">
+    SELECT image_id FROM inspection_image WHERE image_id=#{id} FOR UPDATE
+  </select>
+  <select id="activeModel" resultType="long">
+    SELECT MIN(model_id) FROM model_version WHERE is_active='Y' HAVING COUNT(*)=1
+  </select>
+  <select id="modelExists" resultType="int">
+    SELECT COUNT(*) FROM model_version WHERE model_id=#{id}
+  </select>
+  <select id="missingImages" resultType="long">
+    SELECT i.image_id FROM inspection_image i WHERE i.task_id=#{id}
+      AND NOT EXISTS (SELECT 1 FROM v_current_run c WHERE c.image_id=i.image_id)
+    ORDER BY i.image_id
+  </select>
+  <select id="live" resultType="com.insulator.detect.RunService$Brief">
+    SELECT image_id,run_id,run_state FROM detection_run
+    WHERE image_id=#{image} AND model_id=#{model} AND score_threshold=#{threshold}
+      AND run_state IN ('PENDING','RUNNING') ORDER BY run_no DESC FETCH FIRST 1 ROW ONLY
+  </select>
+  <select id="nextNumber" resultType="int">
+    SELECT NVL(MAX(run_no),0)+1 FROM detection_run WHERE image_id=#{id}
+  </select>
+  <insert id="insert">
+    INSERT INTO detection_run(image_id,run_no,model_id,score_threshold,result_source,run_state)
+    VALUES(#{image},#{number},#{model},#{threshold},#{source},'PENDING')
+  </insert>
+  <select id="inserted" resultType="com.insulator.detect.RunService$Brief">
+    SELECT image_id,run_id,run_state FROM detection_run WHERE image_id=#{image} AND run_no=#{number}
+  </select>
+  <update id="markDetecting">
+    UPDATE inspection_task SET task_state='DETECTING'
+    WHERE task_id=#{id} AND task_state IN ('OPEN','REVIEWING')
+  </update>
+  <select id="oldestPending" resultType="long">
+    SELECT MIN(run_id) FROM detection_run WHERE run_state='PENDING'
+  </select>
+  <update id="claim">
+    UPDATE detection_run SET run_state='RUNNING', started_at=LOCALTIMESTAMP, finished_at=NULL,error_msg=NULL
+    WHERE run_id=#{id} AND run_state='PENDING'
+  </update>
+  <select id="job" resultType="com.insulator.detect.RunService$Job">
+    SELECT r.run_id,i.image_id,i.file_key,m.model_code,m.input_size,r.score_threshold,m.weight_sha256,r.result_source
+    FROM detection_run r JOIN inspection_image i ON i.image_id=r.image_id
+    JOIN model_version m ON m.model_id=r.model_id WHERE r.run_id=#{id}
+  </select>
+  <update id="recordFailure">
+    UPDATE detection_run
+    SET run_state=CASE WHEN #{stop}=1 OR retry_cnt>=3 THEN 'FAILED' ELSE 'PENDING' END,
+        finished_at=CASE WHEN #{stop}=1 OR retry_cnt>=3 THEN LOCALTIMESTAMP END,
+        retry_cnt=CASE WHEN #{stop}=1 OR retry_cnt>=3 THEN retry_cnt ELSE retry_cnt+1 END,
+        error_msg=#{message}
+    WHERE run_id=#{id} AND run_state='RUNNING'
+  </update>
+  <update id="expire">
+    UPDATE detection_run SET run_state='FAILED',finished_at=LOCALTIMESTAMP,error_msg='TIMEOUT'
+    WHERE run_state='RUNNING' AND started_at &lt; LOCALTIMESTAMP-INTERVAL '10' MINUTE
+  </update>
+  <select id="summary" resultType="com.insulator.detect.RunService$Summary">
+    SELECT image_id,run_id,run_state,elapsed_ms,error_msg FROM detection_run WHERE run_id=#{id}
+  </select>
+  <select id="taskStatus" resultType="com.insulator.detect.RunService$ImageStatus">
+    SELECT i.image_id,r.run_id,r.run_state,r.elapsed_ms,r.error_msg,
+           (SELECT COUNT(*) FROM detection_box b WHERE b.run_id=r.run_id) candidate_cnt
+    FROM inspection_image i LEFT JOIN detection_run r ON r.image_id=i.image_id
+      AND r.run_no=(SELECT MAX(x.run_no) FROM detection_run x WHERE x.image_id=i.image_id)
+    WHERE i.task_id=#{id} ORDER BY i.image_id
+  </select>
+  <select id="boxes" resultType="com.insulator.detect.RunService$Box">
+    SELECT box_id,class_code,score,x1,y1,x2,y2,est_shed_cnt FROM detection_box
+    WHERE run_id=#{id} ORDER BY score DESC,box_id
+  </select>
+</mapper>
+

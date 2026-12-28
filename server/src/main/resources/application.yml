@@ -1,0 +1,43 @@
+server:
+  address: 127.0.0.1
+  port: 0
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: strict
+      timeout: 4h
+  error:
+    include-message: never
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
+    username: ${DB_USERNAME:INSULATOR_APP}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 200MB
+  web:
+    resources:
+      static-locations: classpath:/static/
+mybatis:
+  mapper-locations: classpath:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+visual:
+  engine: ${VISUAL_ENGINE:offline}
+  input-size: 1280
+  score-threshold: 0.25
+  iou-threshold: 0.45
+  model-path: ${APP_FILE_ROOT:${user.home}/insulator-data}/model/yolo26n-insulator.onnx
+  offline-dir: ${APP_FILE_ROOT:${user.home}/insulator-data}/offline
+app:
+  file-root: ${APP_FILE_ROOT:${user.home}/insulator-data}
+  version: 1.0.0
+logging:
+  level:
+    root: WARN
+    com.insulator: INFO

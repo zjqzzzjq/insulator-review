@@ -1,0 +1,18 @@
+[
+  {
+    "checkpoint": "yolo26n.pt",
+    "epochIndex": null,
+    "modelVersion": "b1568d3e6b89344241df0f8f",
+    "weightSha256": "b1568d3e6b89344241df0f8f7378074076fb1c86d6f3cdb2ab81187812e863c2",
+    "file": "b1568d3e6b89344241df0f8f7378074076fb1c86d6f3cdb2ab81187812e863c2.onnx",
+    "inputSize": 1280,
+    "classes": 80,
+    "outputShape": [
+      1,
+      84,
+      33600
+    ],
+    "ultralytics": "8.4.213",
+    "map50": null
+  }
+]
