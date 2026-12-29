@@ -26,7 +26,15 @@ try {
         & $java -cp 'desktop/target/dist/*' 'tools/SetDemoAdmin.java'
         if ($LASTEXITCODE -ne 0) { throw 'Admin setup failed.' }
     }
-    & $java -cp 'desktop/target/desktop-1.0.0.jar;desktop/target/dist/*' com.insulator.desktop.DesktopMain
+    $dataRoot = if ($env:APP_FILE_ROOT) { $env:APP_FILE_ROOT } else { Join-Path $env:USERPROFILE 'insulator-data' }
+    $selection = Join-Path $dataRoot 'selected-onnx.txt'
+    $visualArgs = @()
+    if (-not $env:VISUAL_ENGINE -and (Test-Path -LiteralPath $selection)) {
+        $modelPath = (Get-Content -LiteralPath $selection -Raw -Encoding UTF8).Trim()
+        if (!(Test-Path -LiteralPath $modelPath -PathType Leaf)) { throw "Selected ONNX model is missing: $modelPath" }
+        $visualArgs = @('-Dvisual.engine=onnx', "-Dvisual.model-path=$modelPath")
+    }
+    & $java @visualArgs -cp 'desktop/target/desktop-1.0.0.jar;desktop/target/dist/*' com.insulator.desktop.DesktopMain
     if ($LASTEXITCODE -ne 0) { throw 'Desktop application failed to start.' }
 } finally {
     if ($enteredPassword) { [Environment]::SetEnvironmentVariable('DB_PASSWORD', $null, 'Process') }

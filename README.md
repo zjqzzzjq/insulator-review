@@ -64,6 +64,13 @@ $env:VISUAL_ENGINE = 'onnx'
 
 ## 训练数据与检查
 
+### 从桌面训练并调用模型
+
+1. 按下方说明恢复数据图片。在已安装 PyTorch 的 Python 环境执行 `python -m pip install -r python/requirements.txt`。启动桌面前，在同一 PowerShell 设置 `$env:TRAINING_PYTHON = (Get-Command python).Source`。已有预训练权重时，将 `TRAINING_WEIGHTS` 设置为本机 `yolo26n.pt` 的绝对路径。
+2. 通过 `tools/start-desktop.ps1` 启动，用管理员打开「模型训练与版本」，填写轮数并开始训练。1 轮可检查流程，页面显示当前批次、验证指标和最佳权重路径。
+3. 保持桌面运行，在同一个 Python 环境中运行 `.\tools\use-latest-training.ps1`。如果训练用的 Python 已在系统 PATH 中，也可双击 `tools/使用最近训练的模型.cmd`。输入桌面管理员密码，核对轮数，输入 `Y`。工具会导出最近一次已完成训练的权重，校验 ONNX 并登记、启用该版本。
+4. 关闭桌面，再用 `tools/start-desktop.ps1` 启动。启动器会从同一数据目录读取模型选择；若之前手动指定了 `VISUAL_ENGINE`，请先在 PowerShell 执行 `Remove-Item Env:VISUAL_ENGINE -ErrorAction SilentlyContinue`。进入任务详情，点「检测」或「重新检测」。
+
 仓库提供 `python/dataset/data.yaml`、逐图 `manifest.json` 和 600 份整串标签。600 张原图在本地交付包中齐全。公开仓库从 CPLID 作者仓库获取原图，以清单 SHA-256 恢复既定分组：420 张训练、120 张验证、60 张测试，共 1,073 个整串框。248 张合成图仅在清单中标为演示用。[CPLID 项目](https://github.com/InsulatorData/InsulatorDataSet) · [下载匹配的上游 ZIP](https://github.com/InsulatorData/InsulatorDataSet/archive/1f6349f619237344d49905090ecf2704505394a4.zip)
 
 ```powershell

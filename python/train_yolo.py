@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import os
+import time
 from pathlib import Path
 
 import yaml
@@ -23,6 +25,70 @@ def read_dataset(path: Path) -> dict:
     return {**data, "path": str(root)}
 
 
+def train(args, report):
+    data_file = args.data.resolve()
+    data = read_dataset(data_file)
+    group_manifest = data_file.with_name("manifest.json")
+    import torch
+    import ultralytics
+    from ultralytics import YOLO
+
+    device = ("0" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device
+    model = YOLO(args.weights)
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    effective = output / "data.resolved.yaml"
+    effective.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    settings = dict(imgsz=1280, epochs=args.epochs, batch=args.batch, workers=args.workers,
+                    device=device, seed=args.seed, deterministic=True, amp=True, save=True,
+                    save_period=2, project=str(output), name="train", exist_ok=True)
+    (output / "training.json").write_text(json.dumps({
+        "ultralytics": ultralytics.__version__, "data": str(data_file),
+        "dataYamlSha256": hashlib.sha256(data_file.read_bytes()).hexdigest(),
+        "groupManifestSha256": hashlib.sha256(group_manifest.read_bytes()).hexdigest() if group_manifest.is_file() else None,
+        "weights": args.weights, **settings}, indent=2), encoding="utf-8")
+
+    if args.status_file:
+        batch = 0
+        pending_epoch = None
+        last_update = 0.0
+        def epoch_start(trainer):
+            nonlocal batch, pending_epoch
+            batch = 0
+            pending_epoch = trainer.epoch + 1
+            report(state="RUNNING", epoch=trainer.epoch + 1, batch=0,
+                   batches=len(trainer.train_loader), device=str(trainer.device))
+
+        def batch_end(trainer):
+            nonlocal batch, last_update
+            batch += 1
+            now = time.monotonic()
+            if now - last_update >= 2 or batch == len(trainer.train_loader):
+                report(batch=batch)
+                last_update = now
+
+        def epoch_end(trainer):
+            nonlocal pending_epoch
+            # Ultralytics also calls this hook after revalidating best.pt.
+            if pending_epoch is None:
+                return
+            metrics = {**trainer.label_loss_items(trainer.tloss), **trainer.metrics}
+            report(completed=pending_epoch, metrics={
+                key: float(value) for key, value in metrics.items()
+                if key in {"train/box_loss", "metrics/precision(B)", "metrics/recall(B)", "metrics/mAP50(B)"}
+                and value is not None and float("-inf") < float(value) < float("inf")})
+            pending_epoch = None
+
+        model.add_callback("on_train_epoch_start", epoch_start)
+        model.add_callback("on_train_batch_end", batch_end)
+        model.add_callback("on_fit_epoch_end", epoch_end)
+    model.train(data=str(effective), **settings)
+    best = output / "train/weights/best.pt"
+    if not best.is_file():
+        raise RuntimeError("训练结束但未生成 best.pt，请检查训练日志")
+    report(state="COMPLETED", weights=str(best))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path)
@@ -32,30 +98,24 @@ def main():
     parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--device", default="0")
+    parser.add_argument("--status-file", type=Path, help="Publish progress for the desktop application")
     parser.add_argument("--seed", type=int, default=20261226)
     args = parser.parse_args()
     if args.epochs < 1 or args.batch < 1:
         parser.error("epochs and batch must be positive")
-    data_file = args.data.resolve()
-    data = read_dataset(data_file)
-    group_manifest = data_file.with_name("manifest.json")
-    import ultralytics
-    from ultralytics import YOLO
-
-    model = YOLO(args.weights)
-    output = args.output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
-    effective = output / "data.resolved.yaml"
-    effective.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    settings = dict(imgsz=1280, epochs=args.epochs, batch=args.batch, workers=args.workers,
-                    device=args.device, seed=args.seed, deterministic=True, amp=True, save=True,
-                    save_period=2, project=str(output), name="train", exist_ok=True)
-    (output / "training.json").write_text(json.dumps({
-        "ultralytics": ultralytics.__version__, "data": str(data_file),
-        "dataYamlSha256": hashlib.sha256(data_file.read_bytes()).hexdigest(),
-        "groupManifestSha256": hashlib.sha256(group_manifest.read_bytes()).hexdigest() if group_manifest.is_file() else None,
-        "weights": args.weights, **settings}, indent=2), encoding="utf-8")
-    model.train(data=str(effective), **settings)
+    state = {}
+    def report(**changes):
+        if args.status_file:
+            state.update(changes)
+            temporary = args.status_file.with_suffix(".tmp")
+            temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+            os.replace(temporary, args.status_file)
+    try:
+        report(state="STARTING")
+        train(args, report)
+    except Exception as error:
+        report(state="FAILED", error=str(error))
+        raise
 
 
 if __name__ == "__main__":
