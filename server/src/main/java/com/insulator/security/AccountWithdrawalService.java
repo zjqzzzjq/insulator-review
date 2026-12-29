@@ -26,6 +26,7 @@ public class AccountWithdrawalService {
     }
 
     public void withdraw(SessionUser current, String password) {
+        if ("ADMIN".equals(current.roleCode())) throw new BizException(403, "管理员账户不能注销");
         if (password == null || password.isBlank()) throw new BizException(400, "请输入当前密码确认注销");
         List<Long> taskIds = transactions.execute(status -> {
             var users = jdbc.query("SELECT password_hash,role_code,status FROM app_user WHERE user_id=? FOR UPDATE",
@@ -33,14 +34,12 @@ public class AccountWithdrawalService {
             if (users.isEmpty()) throw new BizException(404, "账号不存在");
             UserState user = users.getFirst();
             if (!"ACTIVE".equalsIgnoreCase(user.status())) throw new BizException(400, "当前账号不可注销");
+            if ("ADMIN".equals(user.roleCode())) throw new BizException(403, "管理员账户不能注销");
             if (!PasswordUtil.matches(password, user.passwordHash())) throw new BizException(401, "当前密码错误");
-            if ("ADMIN".equalsIgnoreCase(user.roleCode())) {
-                Integer activeAdmins = jdbc.queryForObject("SELECT COUNT(*) FROM app_user WHERE role_code='ADMIN' AND status='ACTIVE'", Integer.class);
-                if (activeAdmins != null && activeAdmins <= 1) throw new BizException(409, "系统至少需要保留一个启用的管理员账号");
-            }
 
             List<Long> ownedTaskIds = jdbc.query("SELECT task_id FROM inspection_task WHERE owner_id=?",
                     (rs, row) -> rs.getLong(1), current.userId());
+            jdbc.update("DELETE FROM inspector_box WHERE inspector_id=?", current.userId());
             jdbc.update("DELETE FROM review_item WHERE review_id IN (SELECT review_id FROM image_review WHERE reviewer_id=?) OR review_id IN (SELECT rv.review_id FROM image_review rv JOIN detection_run dr ON dr.run_id=rv.run_id JOIN inspection_image im ON im.image_id=dr.image_id JOIN inspection_task t ON t.task_id=im.task_id WHERE t.owner_id=?) OR box_id IN (SELECT b.box_id FROM detection_box b JOIN detection_run dr ON dr.run_id=b.run_id JOIN inspection_image im ON im.image_id=dr.image_id JOIN inspection_task t ON t.task_id=im.task_id WHERE t.owner_id=?)",
                     current.userId(), current.userId(), current.userId());
             jdbc.update("DELETE FROM image_review WHERE reviewer_id=? OR run_id IN (SELECT dr.run_id FROM detection_run dr JOIN inspection_image im ON im.image_id=dr.image_id JOIN inspection_task t ON t.task_id=im.task_id WHERE t.owner_id=?)",

@@ -75,11 +75,13 @@
           start.onclick = () => submit({ imageId: item.imageId });
           actions.appendChild(start);
         }
-        if (item.runState === 'SUCCESS' && ['ADMIN', 'REVIEWER'].includes(user.roleCode)) {
+        if (item.runState === 'SUCCESS' && ['ADMIN', 'REVIEWER', 'INSPECTOR'].includes(user.roleCode)) {
           const link = document.createElement('a');
           link.className = 'button small';
           link.href = 'workbench.html?runId=' + encodeURIComponent(item.runId);
-          link.textContent = '复核';
+          const viewOnly = image.reviewed === 'Y' || taskDetail.task.taskState === 'ARCHIVED';
+          link.textContent = viewOnly || user.roleCode === 'ADMIN' ? '查看画布' :
+            user.roleCode === 'INSPECTOR' ? '查看与补框' : '复核';
           actions.appendChild(link);
         }
       }
