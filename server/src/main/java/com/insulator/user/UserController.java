@@ -1,5 +1,6 @@
 package com.insulator.user;
 
+import com.insulator.audit.AccountAuditDetails;
 import com.insulator.common.BizException;
 import com.insulator.common.Constants;
 import com.insulator.common.DbPaging;
@@ -68,8 +69,9 @@ public class UserController {
             throw new BizException(403,"只能重置巡检员和复核员的密码");
         int changed=jdbc.update("UPDATE app_user SET password_hash=? WHERE user_id=?",PasswordUtil.hash(password),id);
         if (changed!=1) throw new BizException(409,"账号状态已变更，请刷新列表");
-        jdbc.update("INSERT INTO audit_event(event_id,actor_id,event_type,target_type,target_id,occurred_at) "+
-                "VALUES(audit_seq.NEXTVAL,?,'USER_PASSWORD_RESET','USER',?,SYSTIMESTAMP)",actor.userId(),id);
+        jdbc.update("INSERT INTO audit_event(event_id,actor_id,event_type,target_type,target_id,occurred_at,detail_json) "+
+                "VALUES(audit_seq.NEXTVAL,?,'USER_PASSWORD_RESET','USER',?,SYSTIMESTAMP,?)",actor.userId(),id,
+                AccountAuditDetails.snapshot(actor,user,String.valueOf(user.get("STATUS"))));
         return Result.ok();
     }
     @PostMapping("/toggle") @Transactional
@@ -87,25 +89,26 @@ public class UserController {
     public Result<Void> withdraw(@RequestBody Map<String,Object> body,
                                  @SessionAttribute(Constants.LOGIN_USER) SessionUser actor) {
         long id=number(body.get("userId"));
-        checkChange(actor,id,"WITHDRAWN",null);
+        var user=checkChange(actor,id,"WITHDRAWN",null);
         // Administrator withdrawal revokes access while preserving inspection and audit records.
         int changed=jdbc.update("UPDATE app_user SET status='WITHDRAWN',password_hash=? WHERE user_id=?",
                 PasswordUtil.hash(UUID.randomUUID().toString()),id);
         if (changed!=1) throw new BizException(409,"账户状态已变更，请刷新列表");
-        jdbc.update("INSERT INTO audit_event(event_id,actor_id,event_type,target_type,target_id,occurred_at) "+
-                "VALUES(audit_seq.NEXTVAL,?,'USER_WITHDRAW','USER',?,SYSTIMESTAMP)",actor.userId(),id);
+        jdbc.update("INSERT INTO audit_event(event_id,actor_id,event_type,target_type,target_id,occurred_at,detail_json) "+
+                "VALUES(audit_seq.NEXTVAL,?,'USER_WITHDRAW','USER',?,SYSTIMESTAMP,?)",actor.userId(),id,
+                AccountAuditDetails.snapshot(actor,user,"WITHDRAWN"));
         return Result.ok();
     }
 
     private Map<String,Object> lockAccount(long id) {
-        var rows=jdbc.queryForList("SELECT role_code,status FROM app_user WHERE user_id=? FOR UPDATE",id);
+        var rows=jdbc.queryForList("SELECT username,display_name,role_code,status FROM app_user WHERE user_id=? FOR UPDATE",id);
         if (rows.isEmpty()) throw new BizException(404,"用户不存在");
         var user=rows.getFirst();
         if ("WITHDRAWN".equals(user.get("STATUS"))) throw new BizException(409,"已注销账户不能恢复或修改");
         return user;
     }
 
-    private void checkChange(SessionUser actor,long id,String nextStatus,String nextRole) {
+    private Map<String,Object> checkChange(SessionUser actor,long id,String nextStatus,String nextRole) {
         if (id==actor.userId() && !"ACTIVE".equals(nextStatus))
             throw new BizException(403,"不能停用、锁定或注销自己的账户");
         var user=lockAccount(id);
@@ -113,6 +116,7 @@ public class UserController {
             if (!"ACTIVE".equals(nextStatus)) throw new BizException(403,"管理员账户不能停用、锁定或注销");
             if (nextRole!=null && !"ADMIN".equals(nextRole)) throw new BizException(403,"不能移除管理员角色");
         }
+        return user;
     }
     private static String text(Map<String,Object> b,String k,String d){Object v=b.get(k);return v==null?d:String.valueOf(v);}
     private static String required(Map<String,Object>b,String k){String v=text(b,k,"");if(v.isBlank())throw new BizException(400,"请填写"+k);return v;}

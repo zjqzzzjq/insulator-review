@@ -37,13 +37,47 @@ class InspectorCanvasTest {
         verifyNoInteractions(proc);
     }
 
+    @Test void administratorsAndReviewersCanSubmitFormalReview() throws Exception {
+        when(proc.submitReview(123L,8L,"ABSENT","[]","")).thenReturn(55L);
+        for (String role:java.util.List.of("ADMIN","REVIEWER")) {
+            mvc.perform(post("/api/review/submit")
+                    .sessionAttr(Constants.LOGIN_USER,new SessionUser(8,"other","Other",role))
+                    .contentType("application/json").content("{\"runId\":123,\"verdict\":\"ABSENT\",\"items\":[]}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data").value(55));
+        }
+        verify(proc,times(2)).submitReview(123L,8L,"ABSENT","[]","");
+    }
+
+    @Test void administratorCanvasCanReviewCurrentRun() throws Exception {
+        when(jdbc.query(anyString(),org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<java.util.Map<String,Object>>>any(),eq(123L)))
+                .thenAnswer(call->call.<String>getArgument(0).contains("FROM detection_run")?
+                        java.util.List.of(java.util.Map.<String,Object>of("runState","SUCCESS","imageId",5,
+                                "taskId",3,"pixelWidth",800,"pixelHeight",600)):java.util.List.of());
+        when(jdbc.queryForObject(contains("v_current_run"),eq(Integer.class),eq(123L))).thenReturn(1);
+        for (String role:java.util.List.of("ADMIN","REVIEWER")) {
+            mvc.perform(get("/api/review/123")
+                    .sessionAttr(Constants.LOGIN_USER,new SessionUser(8,"other","Other",role)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.canReview").value(true));
+        }
+        mvc.perform(get("/api/review/123").sessionAttr(Constants.LOGIN_USER,inspector))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.canReview").value(false));
+        when(jdbc.queryForObject(contains("v_current_run"),eq(Integer.class),eq(123L))).thenReturn(0);
+        mvc.perform(get("/api/review/123")
+                .sessionAttr(Constants.LOGIN_USER,new SessionUser(8,"admin","Admin","ADMIN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.canReview").value(false));
+    }
+
     @Test void annotationEndpointIsSeparateFromFormalReview() throws Exception {
-        for (String role:java.util.List.of("REVIEWER","ADMIN")) {
+        for (String role:java.util.List.of("REVIEWER")) {
             mvc.perform(post("/api/review/123/annotations")
                     .sessionAttr(Constants.LOGIN_USER,new SessionUser(8,"other","Other",role))
                     .contentType("application/json").content("{\"boxes\":[]}"))
                     .andExpect(status().isForbidden());
         }
+        mvc.perform(post("/api/review/123/annotations")
+                .sessionAttr(Constants.LOGIN_USER,new SessionUser(8,"admin","Admin","ADMIN"))
+                .contentType("application/json").content("{\"boxes\":[]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(404));
         mvc.perform(post("/api/review/123/annotations").sessionAttr(Constants.LOGIN_USER,inspector)
                 .contentType("application/json").content("{\"boxes\":[]}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(404));

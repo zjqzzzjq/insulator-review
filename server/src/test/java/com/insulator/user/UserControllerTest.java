@@ -23,7 +23,8 @@ class UserControllerTest {
 
     private void target(String role, String status) {
         when(jdbc.queryForList(anyString(), eq(2L)))
-                .thenReturn(List.of(Map.of("ROLE_CODE", role, "STATUS", status)));
+                .thenReturn(List.of(Map.of("ROLE_CODE", role, "STATUS", status,
+                        "USERNAME","worker","DISPLAY_NAME","张三")));
     }
 
     @Test void cannotDisableOrWithdrawSelf() {
@@ -60,7 +61,11 @@ class UserControllerTest {
         target("INSPECTOR", "DISABLED");
         when(jdbc.update(startsWith("UPDATE app_user SET status='WITHDRAWN'"), anyString(), eq(2L))).thenReturn(1);
         assertEquals(0, users.withdraw(Map.of("userId", 2), admin).code());
-        verify(jdbc).update(startsWith("INSERT INTO audit_event"), eq(1L), eq(2L));
+        var detail=ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(startsWith("INSERT INTO audit_event"), eq(1L), eq(2L),detail.capture());
+        assertTrue(detail.getValue().contains("张三"));
+        assertTrue(detail.getValue().contains("DISABLED"));
+        assertTrue(detail.getValue().contains("WITHDRAWN"));
     }
 
     @Test void resetOnlyUpdatesPasswordAndRecordsWhoDidIt() {
@@ -71,7 +76,12 @@ class UserControllerTest {
         var saved = ArgumentCaptor.forClass(String.class);
         verify(jdbc).update(eq("UPDATE app_user SET password_hash=? WHERE user_id=?"), saved.capture(), eq(2L));
         assertTrue(PasswordUtil.matches("sample pass 123", saved.getValue()));
-        verify(jdbc).update(contains("USER_PASSWORD_RESET"), eq(1L), eq(2L));
+        var detail=ArgumentCaptor.forClass(String.class);
+        verify(jdbc).update(contains("USER_PASSWORD_RESET"), eq(1L), eq(2L),detail.capture());
+        assertTrue(detail.getValue().contains("worker"));
+        assertTrue(detail.getValue().contains("admin"));
+        assertFalse(detail.getValue().contains("sample pass 123"));
+        assertFalse(detail.getValue().contains(saved.getValue()));
     }
 
     @Test void resetRejectsInvalidInputAndUnauthorizedActors() {

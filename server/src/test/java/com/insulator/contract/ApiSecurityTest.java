@@ -48,9 +48,19 @@ class ApiSecurityTest {
         mvc.perform(get("/api/probe").session(session)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(401));
         org.junit.jupiter.api.Assertions.assertTrue(session.isInvalid());
     }
+    @Test void administratorInheritsAllRolePermissions() throws Exception {
+        when(accountStatusLookup.isActive(14L)).thenReturn(true);
+        var admin=new SessionUser(14,"admin","Admin","ADMIN");
+        for (String route:java.util.List.of("admin","reviewer","inspector")) {
+            mvc.perform(post("/api/probe/"+route).sessionAttr(Constants.LOGIN_USER,admin))
+                    .andExpect(status().isOk());
+        }
+    }
     @org.springframework.web.bind.annotation.RestController @RequestMapping("/api/probe") static class ProbeController {
         @GetMapping String get(){return "visible";}
         @PostMapping("/admin") @RequireRole("ADMIN") String admin(){return "hidden";}
+        @PostMapping("/reviewer") @RequireRole("REVIEWER") String reviewer(){return "review";}
+        @PostMapping("/inspector") @RequireRole("INSPECTOR") String inspector(){return "inspect";}
     }
     @org.springframework.context.annotation.Configuration static class InterceptorConfig implements WebMvcConfigurer {
         private final LoginInterceptor login;private final RoleInterceptor role;

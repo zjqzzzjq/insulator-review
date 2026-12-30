@@ -5,7 +5,7 @@ SET DEFINE OFF
 
 DECLARE
     v_tag VARCHAR2(32) := rawtohex(sys_guid());
-    v_user NUMBER; v_inspector NUMBER; v_line NUMBER; v_task NUMBER; v_model NUMBER;
+    v_user NUMBER; v_inspector NUMBER; v_admin NUMBER; v_line NUMBER; v_task NUMBER; v_model NUMBER;
     v_img NUMBER; v_img2 NUMBER; v_run NUMBER; v_bad NUMBER; v_next NUMBER; v_box NUMBER;
     v_review NUMBER; v_count NUMBER; v_items CLOB;
     PROCEDURE expect(p_ok BOOLEAN,p_label VARCHAR2) IS
@@ -27,6 +27,8 @@ BEGIN
     VALUES(v_tag,'fixture','reviewer','REVIEWER') RETURNING user_id INTO v_user;
     INSERT INTO app_user(username,password_hash,display_name,role_code)
     VALUES(v_tag||'I','fixture','inspector','INSPECTOR') RETURNING user_id INTO v_inspector;
+    INSERT INTO app_user(username,password_hash,display_name,role_code)
+    VALUES(v_tag||'A','fixture','administrator','ADMIN') RETURNING user_id INTO v_admin;
     INSERT INTO power_line(line_code,line_name,voltage_level) VALUES(v_tag,'fixture','110kV') RETURNING line_id INTO v_line;
     INSERT INTO inspection_task(task_code,line_id,owner_id,planned_date,task_state)
     VALUES(v_tag,v_line,v_user,sysdate,'REVIEWING') RETURNING task_id INTO v_task;
@@ -67,6 +69,18 @@ BEGIN
     reject_review(-20007,v_run,v_user,'PRESENT','[{"decision":"ADD","x1":0,"y1":0,"x2":641,"y2":6}]');
     v_items:='[{"decision":"ADD","x1":1,"y1":1,"x2":20,"y2":30},{"decision":"ADD","x1":25,"y1":10,"x2":40,"y2":40}]';
     SAVEPOINT before_review;
+    UPDATE app_user SET status='DISABLED' WHERE user_id=v_admin;
+    reject_review(-20001,v_run,v_admin,'PRESENT',v_items);
+    UPDATE app_user SET status='ACTIVE' WHERE user_id=v_admin;
+    p_submit_review(v_run,v_admin,'PRESENT',v_items,NULL,v_review);
+    SELECT count(*) INTO v_count FROM image_review WHERE review_id=v_review AND reviewer_id=v_admin;
+    expect(v_count=1,'administrator formal review');
+    SELECT count(*) INTO v_count FROM review_item WHERE review_id=v_review;
+    expect(v_count=2,'administrator added boxes');
+    SELECT count(*) INTO v_count FROM audit_event WHERE target_id=v_review AND actor_id=v_admin AND target_type='IMAGE_REVIEW';
+    expect(v_count=1,'administrator audit actor');
+    reject_review(-20004,v_run,v_admin,'PRESENT',v_items);
+    ROLLBACK TO before_review;
     p_submit_review(v_run,v_user,'PRESENT',v_items,NULL,v_review);
     SELECT count(*) INTO v_count FROM review_item WHERE review_id=v_review;
     expect(v_count=2,'two added boxes');

@@ -25,6 +25,9 @@ public final class Rows {
             // Oracle exposes DATE as a timestamp by default. A task's planned day has no time zone.
             if ("planned_date".equals(label)) {
                 row.put(key.toString(), rs.getObject(i, LocalDate.class));
+            } else if (metadata.getColumnType(i) == Types.CLOB || metadata.getColumnType(i) == Types.NCLOB) {
+                // Materialize text before the result set and its connection are closed.
+                row.put(key.toString(), rs.getString(i));
             } else if (metadata.getColumnType(i) == Types.TIMESTAMP) {
                 // Read zone-less wall times without exposing Oracle's proprietary TIMESTAMP to Jackson.
                 row.put(key.toString(), rs.getObject(i, LocalDateTime.class));

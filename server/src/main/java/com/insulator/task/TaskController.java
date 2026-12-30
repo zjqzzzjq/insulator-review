@@ -26,14 +26,29 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController @RequestMapping("/api/task")
 public class TaskController {
+    // Keep the stored workflow state for write permissions and explicit archiving.
+    // Display completion from reviews of the current successful runs.
+    static final String PROGRESS_SQL = """
+            SELECT p.*, CASE
+                WHEN p.task_state='ARCHIVED' THEN 'ARCHIVED'
+                WHEN EXISTS (
+                    SELECT 1 FROM detection_run r
+                    JOIN inspection_image i ON i.image_id=r.image_id
+                    WHERE i.task_id=p.task_id AND r.run_state IN ('PENDING','RUNNING')
+                ) THEN 'DETECTING'
+                WHEN p.image_cnt>0 AND p.detected_cnt=p.image_cnt AND p.reviewed_cnt=p.image_cnt
+                    THEN 'REVIEWED'
+                ELSE p.task_state END AS display_state
+            FROM v_task_progress p
+            """;
     private final JdbcTemplate jdbc; private final ProcDao proc;
     public TaskController(JdbcTemplate jdbc, ProcDao proc) { this.jdbc=jdbc; this.proc=proc; }
     @GetMapping("/list")
     public Result<?> list(@RequestParam(required=false) Integer page,@RequestParam(required=false) Integer size,
             @RequestParam(required=false) Long lineId,@RequestParam(required=false) String state) {
         var clauses=new ArrayList<String>();var args=new ArrayList<Object>();
-        if(lineId!=null){clauses.add("line_id=?");args.add(lineId);} if(state!=null&&!state.isBlank()){clauses.add("task_state=?");args.add(state);}
-        String sql="SELECT task_id,task_code,line_id,line_name,planned_date,task_state,image_cnt,detected_cnt,reviewed_cnt,pending_cnt,completion_rate FROM v_task_progress"+
+        if(lineId!=null){clauses.add("line_id=?");args.add(lineId);} if(state!=null&&!state.isBlank()){clauses.add("display_state=?");args.add(state);}
+        String sql="SELECT * FROM ("+PROGRESS_SQL+")"+
                 (clauses.isEmpty()?"":" WHERE "+String.join(" AND ",clauses))+" ORDER BY planned_date DESC,task_id DESC";
         return Result.ok(DbPaging.query(jdbc,sql,args,page,size));
     }
@@ -51,12 +66,9 @@ public class TaskController {
     }
     @GetMapping("/{id}")
     public Result<?> detail(@PathVariable long id) {
-        var tasks=jdbc.query("""
-                SELECT t.*, l.line_name FROM inspection_task t
-                JOIN power_line l ON l.line_id=t.line_id WHERE t.task_id=?
-                """,(rs,n)->Rows.map(rs),id);
+        var tasks=jdbc.query("SELECT t.*,l.line_name FROM inspection_task t JOIN power_line l ON l.line_id=t.line_id WHERE t.task_id=?",(rs,n)->Rows.map(rs),id);
         if(tasks.isEmpty())throw new BizException(404,"任务不存在");
-        var progress=jdbc.query("SELECT * FROM v_task_progress WHERE task_id=?",(rs,n)->Rows.map(rs),id);
+        var progress=jdbc.query("SELECT * FROM ("+PROGRESS_SQL+") WHERE task_id=?",(rs,n)->Rows.map(rs),id);
         var images=jdbc.query("SELECT i.image_id,i.file_key,i.thumb_key,i.pixel_width,i.pixel_height,i.captured_at,i.weather_code,i.quality_flag,c.run_id AS current_run_id,c.run_state,CASE WHEN v.review_id IS NULL THEN 'N' ELSE 'Y' END AS reviewed FROM inspection_image i LEFT JOIN (SELECT image_id,run_id,run_state,ROW_NUMBER() OVER(PARTITION BY image_id ORDER BY run_no DESC) rn FROM detection_run) c ON c.image_id=i.image_id AND c.rn=1 LEFT JOIN image_review v ON v.run_id=c.run_id WHERE i.task_id=? ORDER BY i.image_id",
                 (rs,n)->Rows.map(rs),id);
         return Result.ok(Map.of("task",tasks.getFirst(),"progress",progress.isEmpty()?Map.of():progress.getFirst(),"images",images));

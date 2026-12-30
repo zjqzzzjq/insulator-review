@@ -53,7 +53,8 @@ public class ReviewController {
         boolean inspector=Constants.INSPECTOR.equals(user.roleCode());
         boolean editable=!reviewed && currentRun(runId);
         result.put("canAnnotate",editable && inspector);
-        result.put("canReview",editable && Constants.REVIEWER.equals(user.roleCode()));
+        result.put("canReview",editable && (Constants.REVIEWER.equals(user.roleCode()) ||
+                Constants.ADMIN.equals(user.roleCode())));
         if (!reviewed) {
             result.put("suggestions",jdbc.query(
                     "SELECT x1,y1,x2,y2 FROM inspector_box WHERE run_id=?"+
@@ -110,7 +111,7 @@ public class ReviewController {
     }
     public record ReviewItem(Long boxId,@NotBlank String decision,Integer x1,Integer y1,Integer x2,Integer y2,String reasonCode){}
     public record Submit(@NotNull Long runId,@NotBlank String verdict,String note,List<@Valid ReviewItem> items){}
-    @PostMapping("/submit") @RequireRole("REVIEWER") @Transactional
+    @PostMapping("/submit") @RequireRole({"REVIEWER","ADMIN"}) @Transactional
     public Result<Long> submit(@Valid @RequestBody Submit request,HttpServletRequest http){
         SessionUser user=(SessionUser)http.getSession(false).getAttribute(Constants.LOGIN_USER);
         try{

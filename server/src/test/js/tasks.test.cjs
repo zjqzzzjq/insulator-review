@@ -5,6 +5,48 @@ const vm = require('node:vm');
 
 process.env.TZ = 'Asia/Shanghai';
 
+async function renderTasks(rows) {
+  const elements = {};
+  const context = vm.createContext({
+    document: {
+      body: { getAttribute: () => 'tasks' },
+      getElementById(id) { return elements[id] ??= { value: '' }; },
+      querySelectorAll() { return []; }
+    },
+    api: { async get(url) {
+      if (url === '/api/auth/me') return { roleCode: 'REVIEWER', displayName: 'Reviewer' };
+      return { list: rows };
+    }}
+  });
+  context.window = context;
+  for (const script of ['ui', 'app']) {
+    vm.runInContext(fs.readFileSync(require.resolve('../../main/resources/static/app/js/' + script + '.js'), 'utf8'), context);
+  }
+  await new Promise(resolve => setImmediate(resolve));
+  return elements;
+}
+
+test('fully reviewed task displays a green reviewed badge while retaining workflow state', async () => {
+  const elements = await renderTasks([{ taskId: 1, taskCode: 'DONE', taskState: 'REVIEWING',
+    displayState: 'REVIEWED', imageCnt: 1, detectedCnt: 1, reviewedCnt: 1, completionRate: 1 }]);
+  assert.match(elements.rows.innerHTML, /class="pill done">已复核<\/span>/);
+  assert.doesNotMatch(elements.rows.innerHTML, /待复核/);
+});
+
+test('incomplete and archived tasks keep their respective labels', async () => {
+  const elements = await renderTasks([
+    { taskId: 2, taskState: 'REVIEWING', displayState: 'REVIEWING' },
+    { taskId: 3, taskState: 'ARCHIVED', displayState: 'ARCHIVED' }
+  ]);
+  assert.match(elements.rows.innerHTML, /class="pill warn">待复核/);
+  assert.match(elements.rows.innerHTML, /已归档/);
+});
+
+test('task state filter includes a distinct reviewed option', async () => {
+  const elements = await renderTasks([]);
+  assert.match(elements['page-content'].innerHTML, /<option value="REVIEWED">已复核<\/option>/);
+});
+
 test('new task defaults to the local calendar day just after midnight', async () => {
   const elements = {};
   let dialog;

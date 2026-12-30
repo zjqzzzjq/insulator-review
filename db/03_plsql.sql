@@ -104,7 +104,7 @@ CREATE OR REPLACE PROCEDURE p_submit_review(
     END;
 BEGIN
     SELECT count(*) INTO v_count FROM app_user WHERE user_id=p_reviewer_id
-        AND status='ACTIVE' AND role_code='REVIEWER';
+        AND status='ACTIVE' AND role_code IN ('REVIEWER','ADMIN');
     IF v_count=0 THEN raise_application_error(-20001,'Reviewer permission required'); END IF;
     BEGIN
         SELECT i.image_id,i.task_id,i.pixel_width,i.pixel_height INTO v_image,v_task,v_width,v_height

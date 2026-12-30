@@ -6,7 +6,7 @@
 
 需要 Windows、JDK 21、Maven 3.9 和一个可连接的 Oracle 项目库。本次联调使用 Oracle 26ai Free 的 `FREEPDB1`。
 
-1. 首次安装时，以专用测试 schema `INSULATOR_APP` 登录 SQL*Plus，从仓库根目录依次执行 `@db/01_ddl.sql`、`@db/02_view.sql`、`@db/03_plsql.sql`、`@db/04_seed_base.sql`。`04` 结束时会退出 SQL*Plus；重新连接后依次执行 `@db/07_account_withdrawal.sql` 和 `@db/08_inspector_box.sql`。已完成 07 的数据库升级时只需执行一次 08。巡检员补框按检测轮次和用户单独保存，复核员采纳后可作为补录框提交。
+1. 首次安装时，以专用测试 schema `INSULATOR_APP` 登录 SQL*Plus，从仓库根目录依次执行 `@db/01_ddl.sql`、`@db/02_view.sql`、`@db/03_plsql.sql`、`@db/04_seed_base.sql`。`04` 结束时会退出 SQL*Plus；重新连接后依次执行 `@db/07_account_withdrawal.sql` 和 `@db/08_inspector_box.sql`。随后执行 `@db/09_admin_review.sql`，使管理员也能提交正式复核。已有数据库按缺失版本依次执行 08、09，无需重新建表。巡检员补框按检测轮次和用户单独保存，复核员或管理员采纳后可作为补录框提交。
 2. 在仓库根目录打开 PowerShell，设置连接地址和项目账号。启动器会在需要时构建项目，并在终端隐藏输入数据库口令。
 3. 新装公开版第一次运行加 `-SetupAdmin`，按提示为桌面账号 `admin` 设置自己的登录密码。它只启用初始的锁定账号。已有可用账号时直接运行最后一行。
 

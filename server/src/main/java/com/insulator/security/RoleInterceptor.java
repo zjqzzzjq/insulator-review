@@ -21,7 +21,9 @@ public class RoleInterceptor implements HandlerInterceptor {
         if (required == null) required = AnnotatedElementUtils.findMergedAnnotation(method.getBeanType(), RequireRole.class);
         if (required == null) return true;
         Object value = request.getSession(false) == null ? null : request.getSession(false).getAttribute(Constants.LOGIN_USER);
-        if (value instanceof SessionUser user && java.util.Arrays.asList(required.value()).contains(user.roleCode())) return true;
+        if (value instanceof SessionUser user &&
+                (Constants.ADMIN.equals(user.roleCode()) ||
+                 java.util.Arrays.asList(required.value()).contains(user.roleCode()))) return true;
         response.setStatus(403); response.setCharacterEncoding("UTF-8"); response.setContentType("application/json;charset=UTF-8");
         mapper.writeValue(response.getWriter(), Result.fail(403, "无权限执行该操作"));
         return false;

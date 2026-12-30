@@ -80,7 +80,7 @@
           link.className = 'button small';
           link.href = 'workbench.html?runId=' + encodeURIComponent(item.runId);
           const viewOnly = image.reviewed === 'Y' || taskDetail.task.taskState === 'ARCHIVED';
-          link.textContent = viewOnly || user.roleCode === 'ADMIN' ? '查看画布' :
+          link.textContent = viewOnly ? '查看画布' :
             user.roleCode === 'INSPECTOR' ? '查看与补框' : '复核';
           actions.appendChild(link);
         }
