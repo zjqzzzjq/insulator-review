@@ -5,44 +5,138 @@ import com.insulator.common.JdbcIds;
 import com.insulator.common.Result;
 import com.insulator.common.Rows;
 import com.insulator.security.RequireRole;
+import com.insulator.visual.OnnxYoloDetector;
+import com.insulator.visual.VisualException;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
-@RestController @RequestMapping("/api/model")
+@RestController
+@RequestMapping("/api/model")
 public class ModelController {
     private final JdbcTemplate jdbc;
-    public ModelController(JdbcTemplate jdbc){this.jdbc=jdbc;}
-    @GetMapping("/list") public Result<?> list(){return Result.ok(jdbc.query("SELECT model_id,model_code,model_version,model_kind,input_size,weight_sha256,map50,is_active,registered_at FROM model_version ORDER BY registered_at DESC,model_id DESC",(rs,n)->Rows.map(rs)));}
-    @PostMapping("/save") @RequireRole("ADMIN")
-    public Result<Long> save(@RequestBody Map<String,Object>b){
-        String code=text(b,"modelCode"),version=text(b,"modelVersion"),kind=text(b,"modelKind","DET").toUpperCase(java.util.Locale.ROOT);
-        String sha=text(b,"weightSha256").toLowerCase(java.util.Locale.ROOT);
-        if(code.isBlank()||version.isBlank())throw new BizException(400,"请填写模型编号和版本");
-        if(!kind.equals("DET"))throw new BizException(400,"模型类型必须为 DET");
-        if(!sha.matches("[0-9a-f]{64}"))throw new BizException(400,"模型必须提供实际权重 SHA-256");
-        int size=integer(b.get("inputSize"));if(size<32||size>4096)throw new BizException(400,"模型输入尺寸超出范围");
-        Double map50=b.get("map50")==null?null:decimal(b.get("map50"));if(map50!=null&&(map50<0||map50>1))throw new BizException(400,"map50 必须在 0 到 1 之间");
-        Object id=b.get("modelId");if(id==null||String.valueOf(id).isBlank())return Result.ok(JdbcIds.insert(jdbc,"INSERT INTO model_version(model_code,model_version,model_kind,input_size,weight_sha256,map50,is_active,registered_at) VALUES(?,?,?,?,?,?,?,SYSTIMESTAMP)","MODEL_ID",code,version,kind,size,sha,map50,text(b,"isActive","N").toUpperCase(java.util.Locale.ROOT)));
-        long modelId=Long.parseLong(String.valueOf(id));jdbc.update("UPDATE model_version SET model_code=?,model_version=?,model_kind=?,input_size=?,weight_sha256=?,map50=? WHERE model_id=?",code,version,kind,size,sha,map50,modelId);return Result.ok(modelId);
+    private final OnnxYoloDetector detector;
+
+    public ModelController(JdbcTemplate jdbc, OnnxYoloDetector detector) {
+        this.jdbc = jdbc;
+        this.detector = detector;
     }
-    @PostMapping("/toggle") @RequireRole("ADMIN") @Transactional
-    public Result<Void> toggle(@RequestBody Map<String,Object>b){
-        long id=Long.parseLong(String.valueOf(b.get("modelId")));String active=text(b,"isActive","N").toUpperCase(java.util.Locale.ROOT);
-        if(!List.of("Y","N").contains(active))throw new BizException(400,"启用标记必须为 Y 或 N");
-        jdbc.query("SELECT model_id FROM model_version FOR UPDATE",(rs,n)->rs.getLong(1));
-        if(active.equals("Y"))jdbc.update("UPDATE model_version SET is_active='N' WHERE is_active='Y'");
-        if(jdbc.update("UPDATE model_version SET is_active=? WHERE model_id=?",active,id)!=1)throw new BizException(404,"模型版本不存在");
+
+    @GetMapping("/list")
+    public Result<?> list() {
+        return Result.ok(jdbc.query("""
+                SELECT model_id, model_code, model_version, model_kind, input_size, weight_sha256,
+                       map50, is_active, registered_at
+                FROM model_version ORDER BY registered_at DESC, model_id DESC
+                """, (rs, n) -> Rows.map(rs)));
+    }
+
+    @PostMapping("/save")
+    @RequireRole("ADMIN")
+    @Transactional
+    public Result<Long> save(@RequestBody Map<String, Object> body) {
+        String code = text(body, "modelCode");
+        String version = text(body, "modelVersion");
+        String sha = text(body, "weightSha256").toLowerCase(Locale.ROOT);
+        if (code.isBlank() || version.isBlank()) throw new BizException(400, "请填写模型编号和版本");
+        if (body.get("modelKind") != null && !"DET".equalsIgnoreCase(text(body, "modelKind")))
+            throw new BizException(400, "模型类型必须为 DET");
+        if (!sha.matches("[0-9a-f]{64}")) throw new BizException(400, "模型必须提供实际权重 SHA-256");
+        int size = Integer.parseInt(text(body, "inputSize"));
+        if (size < 32 || size > 4096) throw new BizException(400, "模型输入尺寸超出范围");
+        BigDecimal score = score(body.get("map50"));
+        if (text(body, "modelId").isBlank()) {
+            boolean activate = "Y".equalsIgnoreCase(text(body, "isActive"));
+            if (activate) lockVersions();
+            long id = JdbcIds.insert(jdbc, """
+                    INSERT INTO model_version(model_code,model_version,model_kind,input_size,
+                                              weight_sha256,map50,is_active,registered_at)
+                    VALUES(?,?,'DET',?,?,?,'N',SYSTIMESTAMP)
+                    """, "MODEL_ID", code, version, size, sha, score);
+            if (activate) activate(id, sha, size);
+            return Result.ok(id);
+        }
+
+        long id = Long.parseLong(text(body, "modelId"));
+        Version previous = version(id);
+        boolean changed = !previous.sha().equalsIgnoreCase(sha) || previous.size() != size;
+        if (changed && (previous.active() || jdbc.queryForObject(
+                "SELECT COUNT(*) FROM detection_run WHERE model_id=?", Long.class, id) > 0)) {
+            throw new BizException(409, "启用中或已有检测记录的版本需要保留原权重和尺寸，请登记新版本");
+        }
+        if (!changed && !body.containsKey("map50")) score = previous.score();
+        jdbc.update("""
+                UPDATE model_version SET model_code=?,model_version=?,input_size=?,weight_sha256=?,map50=?
+                WHERE model_id=?
+                """, code, version, size, sha, score, id);
+        return Result.ok(id);
+    }
+
+    @PostMapping("/toggle")
+    @RequireRole("ADMIN")
+    @Transactional
+    public Result<Void> toggle(@RequestBody Map<String, Object> body) {
+        long id = Long.parseLong(text(body, "modelId"));
+        String active = body.get("isActive") == null ? "N" : text(body, "isActive").toUpperCase(Locale.ROOT);
+        if (!List.of("Y", "N").contains(active)) throw new BizException(400, "启用标记必须为 Y 或 N");
+        lockVersions();
+        Version selected = version(id);
+        if ("Y".equals(active)) {
+            activate(id, selected.sha(), selected.size());
+        } else {
+            jdbc.update("UPDATE model_version SET is_active='N' WHERE model_id=?", id);
+        }
         return Result.ok();
     }
-    private static String text(Map<String,Object>b,String key){return text(b,key,"");}
-    private static String text(Map<String,Object>b,String key,String fallback){Object value=b.get(key);return value==null?fallback:String.valueOf(value).trim();}
-    private static int integer(Object value){try{return Integer.parseInt(String.valueOf(value));}catch(Exception ex){throw new BizException(400,"输入尺寸不合法");}}
-    private static double decimal(Object value){try{return Double.parseDouble(String.valueOf(value));}catch(Exception ex){throw new BizException(400,"map50 不合法");}}
+
+    private void lockVersions() {
+        // Serialize both registration with activation and switching, even on an empty table.
+        jdbc.execute("LOCK TABLE model_version IN SHARE ROW EXCLUSIVE MODE");
+    }
+
+    private record Version(String sha, int size, boolean active, BigDecimal score) {}
+
+    private Version version(long id) {
+        var versions = jdbc.query("""
+                SELECT weight_sha256,input_size,is_active,map50 FROM model_version WHERE model_id=? FOR UPDATE
+                """, (rs, n) -> new Version(rs.getString(1).trim().toLowerCase(Locale.ROOT), rs.getInt(2),
+                "Y".equals(rs.getString(3)), rs.getBigDecimal(4)), id);
+        if (versions.isEmpty()) throw new BizException(404, "模型版本不存在");
+        return versions.getFirst();
+    }
+
+    private void activate(long id, String sha, int size) {
+        if (size != 1280) throw new BizException(400, "当前检测器需要输入尺寸为 1280 的单类模型");
+        try {
+            detector.verifyWeights(sha);
+        } catch (VisualException e) {
+            String message = "MODEL_HASH_MISMATCH".equals(e.getMessage())
+                    ? "找不到匹配的权重或文件校验失败。请检查数据目录下的 model/" + sha + ".onnx"
+                    : e.getMessage();
+            throw new BizException(409, message);
+        }
+        jdbc.update("UPDATE model_version SET is_active='N' WHERE is_active='Y' AND model_id<>?", id);
+        jdbc.update("UPDATE model_version SET is_active='Y' WHERE model_id=?", id);
+    }
+
+    private static String text(Map<String, Object> body, String key) {
+        Object value = body.get(key);
+        return value == null ? "" : value.toString().trim();
+    }
+
+    private static BigDecimal score(Object value) {
+        if (value == null) return null;
+        try {
+            var score = new BigDecimal(value.toString());
+            if (score.signum() < 0 || score.compareTo(BigDecimal.ONE) > 0)
+                throw new BizException(400, "map50 必须在 0 到 1 之间");
+            return score;
+        } catch (NumberFormatException ex) {
+            throw new BizException(400, "map50 不合法");
+        }
+    }
 }

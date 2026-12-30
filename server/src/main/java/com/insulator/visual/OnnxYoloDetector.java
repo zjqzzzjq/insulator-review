@@ -11,33 +11,83 @@ import java.util.*;
 
 public final class OnnxYoloDetector implements VisualEngine, AutoCloseable {
     private final Path model;
+    private final Path dataRoot;
+    private final Path project;
     private final boolean estimateSheds;
     private OrtSession session;
     private String loadedDigest;
 
     public OnnxYoloDetector(Path model,boolean estimateSheds) {
+        this(model,estimateSheds,null,null);
+    }
+
+    public OnnxYoloDetector(Path model,boolean estimateSheds,Path dataRoot,Path project) {
         this.model=model;
+        this.dataRoot=dataRoot;
+        this.project=project;
         this.estimateSheds=estimateSheds;
     }
     @Override public String code() { return "onnx"; }
 
-    /** The scheduler passes the digest of the model version bound to this run. */
+    // The configured file is a fallback for installations with a single, unnamed model.
+    private byte[] weights(String expected) throws IOException, NoSuchAlgorithmException {
+        if (expected==null || !expected.matches("[0-9a-f]{64}")) throw new VisualException("MODEL_HASH_MISMATCH");
+        String file=expected+".onnx";
+        Set<Path> candidates=new LinkedHashSet<>();
+        if (dataRoot!=null) {
+            candidates.add(dataRoot.resolve("model").resolve(file));
+            candidates.add(project.resolve("artifacts/smoke-singleclass").resolve(file));
+            Path jobs=dataRoot.resolve("training");
+            if (Files.isDirectory(jobs)) {
+                try (var dirs=Files.newDirectoryStream(jobs)) {
+                    for (Path dir:dirs) candidates.add(dir.resolve("output/deployment").resolve(file));
+                }
+            }
+        }
+        candidates.add(model.resolveSibling(file));
+        candidates.add(model);
+        var sha=MessageDigest.getInstance("SHA-256");
+        for (Path path:candidates) {
+            if (!Files.isRegularFile(path)) continue;
+            byte[] bytes=Files.readAllBytes(path);
+            if (HexFormat.of().formatHex(sha.digest(bytes)).equals(expected)) return bytes;
+        }
+        throw new VisualException("MODEL_HASH_MISMATCH");
+    }
+
+    private static boolean matchesTensor(Map<String,NodeInfo> nodes,long... shape) {
+        return nodes.size()==1 && nodes.values().iterator().next().getInfo() instanceof TensorInfo tensor
+                && tensor.type==OnnxJavaType.FLOAT && Arrays.equals(tensor.getShape(),shape);
+    }
+
     public synchronized void verifyWeights(String expected) {
         try {
-            byte[] bytes=Files.readAllBytes(model);
-            String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-            if (!hash.equals(expected)) throw new VisualException("MODEL_HASH_MISMATCH");
-            if (hash.equals(loadedDigest)) return;
+            byte[] bytes=weights(expected);
+            if (expected.equals(loadedDigest)) return;
             try (var options=new OrtSession.SessionOptions()) {
                 options.setIntraOpNumThreads(Math.max(1,Math.min(4,Runtime.getRuntime().availableProcessors())));
                 OrtSession replacement=OrtEnvironment.getEnvironment().createSession(bytes,options);
-                if (session!=null) session.close();
-                session=replacement;
-                loadedDigest=hash;
+                try {
+                    if (!matchesTensor(replacement.getInputInfo(),1,3,1280,1280)
+                            || !matchesTensor(replacement.getOutputInfo(),1,5,33600)) {
+                        throw new VisualException("需要 1280 像素输入、单类原始候选输出 [1,5,33600] 的 ONNX 模型");
+                    }
+                    if (session!=null) session.close();
+                    session=replacement;
+                    loadedDigest=expected;
+                } finally {
+                    if (session!=replacement) replacement.close();
+                }
             }
         } catch (IOException | OrtException | NoSuchAlgorithmException ex) {
             throw new VisualException("ONNX 加载失败",ex);
         }
+    }
+
+    // A concurrent activation must not replace the session between verification and inference.
+    public synchronized List<RawBox> detectWithWeights(String expected,Path imagePath,DetectParams params) {
+        verifyWeights(expected);
+        return detect(imagePath,params);
     }
 
     @Override public synchronized List<RawBox> detect(Path imagePath,DetectParams params) {

@@ -255,7 +255,9 @@
     return [today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
   }
   async function renderTasks(){content.innerHTML=heading('<button class="button primary" id="new-task">＋ 新建任务</button>')+panel('巡检任务','<div class="toolbar"><span class="fineprint">选择任务可查看图像与复核进度。</span><select class="search-input" id="state"><option value="">全部状态</option><option>DRAFT</option><option>OPEN</option><option>DETECTING</option><option>REVIEWING</option><option>ARCHIVED</option></select></div><div id="rows"></div>','任务按线路和计划日期排序');async function draw(){try{var state=document.getElementById('state').value;var d=await api.get('/api/task/list?page=1&size=100'+(state?'&state='+state:''));document.getElementById('rows').innerHTML=d.list.length?table(['任务编号','线路','计划日期','状态','图片','已检测','已复核','完成率',''],d.list.map(function(r){return '<tr><td>'+text(r.taskCode)+'</td><td>'+text(r.lineName)+'</td><td>'+ui.date(r.plannedDate)+'</td><td>'+ui.status(r.taskState)+'</td><td>'+text(r.imageCnt)+'</td><td>'+text(r.detectedCnt)+'</td><td>'+text(r.reviewedCnt)+'</td><td>'+Math.round(Number(r.completionRate||0)*100)+'%</td><td><a class="button small" href="task-detail.html?id='+encodeURIComponent(r.taskId)+'">查看</a></td></tr>';}).join('')):ui.empty('没有符合条件的任务。');}catch(e){ui.toast(e.message,true);}}document.getElementById('state').onchange=draw;document.getElementById('new-task').onclick=async function(){try{var d=await api.get('/api/line/list?page=1&size=100&status=ACTIVE');var opts=d.list.map(function(r){return '<option value="'+r.lineId+'">'+ui.escape(r.lineName)+' · '+ui.escape(r.lineCode)+'</option>';}).join('');if(!opts){ui.toast('请先建立一条启用线路',true);return;}modal('新建巡检任务','<div class="field-grid"><label class="field">线路<select name="lineId">'+opts+'</select></label><label class="field">计划日期<input type="date" name="plannedDate" value="'+localToday()+'"></label><label class="field">任务类型<select name="taskType"><option>ROUTINE</option><option>SPECIAL</option><option>FAULT</option></select></label></div>',async function(b){await api.post('/api/task/create',b);draw();},{draggable:true});}catch(e){ui.toast(e.message,true);}};await draw();}
-  async function renderTaskDetail(){var id=new URLSearchParams(location.search).get('id');if(!id){content.innerHTML=heading()+ui.empty('任务编号缺失');return;}content.innerHTML=heading('<button class="button" id="open-task">开始巡检</button><button class="button" id="archive-task">归档任务</button>')+'<div id="task-summary"></div>'+panel('导入现场图片','<div class="panel-body"><div class="field-grid"><label class="field">巡检天气<select id="weather"><option>UNKNOWN</option><option>CLEAR</option><option>CLOUDY</option><option>FOG</option><option>RAIN</option><option>SNOW</option></select></label><label class="field span-all">选择 JPG 或 PNG 图片<input id="upload-files" type="file" accept="image/jpeg,image/png" multiple></label></div><div class="box-actions"><button class="button" id="bridge-pick">桌面选择文件</button><button class="button primary" id="upload">上传所选图片</button></div><div id="upload-results"></div></div>','单张最大 20 MB；每个文件独立报告结果');try{var data=await api.get('/api/task/'+encodeURIComponent(id));var task=data.task;content.querySelector('.eyebrow').textContent='WORK ORDER / '+ui.escape(task.taskCode);document.getElementById('task-summary').innerHTML='<div class="summary-band"><div><strong>'+text(task.taskCode)+' · '+text(task.lineName)+'</strong><p>'+ui.date(task.plannedDate)+'　'+ui.status(task.taskState)+'</p></div><div>图片 '+text(data.progress.imageCnt)+'　待复核 '+text(data.progress.pendingCnt)+'</div></div>'+panel('任务图像与检测轮次',data.images.length?table(['图片','拍摄时间','天气','质量','轮次','状态','复核',''],data.images.map(function(r){return '<tr><td>#'+text(r.imageId)+'</td><td>'+ui.date(r.capturedAt)+'</td><td>'+text(r.weatherCode)+'</td><td>'+text(r.qualityFlag)+'</td><td>'+text(r.currentRunId)+'</td><td>'+ui.status(r.runState)+'</td><td>'+text(r.reviewed)+'</td><td>'+(r.currentRunId?'<a class="button small" href="workbench.html?runId='+encodeURIComponent(r.currentRunId)+'">查看画布</a>':'—')+'</td></tr>';}).join('')):ui.empty('该任务还没有图像。'),'现有检测启动与状态接口由视觉模块接入');document.getElementById('open-task').disabled=task.taskState!=='DRAFT';document.getElementById('open-task').onclick=async function(){try{await api.post('/api/task/'+id+'/open',{});location.reload();}catch(e){ui.toast(e.message,true);}};document.getElementById('archive-task').disabled=task.taskState==='ARCHIVED';document.getElementById('archive-task').onclick=async function(){try{await api.post('/api/task/'+id+'/archive',{});location.reload();}catch(e){ui.toast(e.message,true);}};}catch(e){document.getElementById('task-summary').innerHTML='<div class="callout">'+ui.escape(e.message)+'</div>';}
+  async function renderTaskDetail(){var id=new URLSearchParams(location.search).get('id');if(!id){content.innerHTML=heading()+ui.empty('任务编号缺失');return;}content.innerHTML=heading('<button class="button" id="open-task">开始巡检</button><button class="button" id="archive-task">归档任务</button>')+'<div id="task-summary"></div>'+panel('导入现场图片','<div class="panel-body"><div class="field-grid"><label class="field">巡检天气<select id="weather"><option>UNKNOWN</option><option>CLEAR</option><option>CLOUDY</option><option>FOG</option><option>RAIN</option><option>SNOW</option></select></label><label class="field span-all">选择 JPG 或 PNG 图片<input id="upload-files" type="file" accept="image/jpeg,image/png" multiple></label></div><div class="box-actions"><button class="button" id="bridge-pick">桌面选择文件</button><button class="button primary" id="upload">上传所选图片</button></div><div id="upload-results"></div></div>','单张最大 20 MB；每个文件独立报告结果');try{var data=await api.get('/api/task/'+encodeURIComponent(id));var task=data.task;
+    var lineName=task.lineName || data.progress.lineName;
+    content.querySelector('.eyebrow').textContent='WORK ORDER / '+ui.escape(task.taskCode);document.getElementById('task-summary').innerHTML='<div class="summary-band"><div><strong>'+text(task.taskCode)+' · '+text(lineName)+'</strong><p>'+ui.date(task.plannedDate)+'　'+ui.status(task.taskState)+'</p></div><div>图片 '+text(data.progress.imageCnt)+'　待复核 '+text(data.progress.pendingCnt)+'</div></div>'+panel('任务图像与检测轮次',data.images.length?table(['图片','拍摄时间','天气','质量','轮次','状态','复核',''],data.images.map(function(r){return '<tr><td>#'+text(r.imageId)+'</td><td>'+ui.date(r.capturedAt)+'</td><td>'+text(r.weatherCode)+'</td><td>'+text(r.qualityFlag)+'</td><td>'+text(r.currentRunId)+'</td><td>'+ui.status(r.runState)+'</td><td>'+text(r.reviewed)+'</td><td>'+(r.currentRunId?'<a class="button small" href="workbench.html?runId='+encodeURIComponent(r.currentRunId)+'">查看画布</a>':'—')+'</td></tr>';}).join('')):ui.empty('该任务还没有图像。'),'现有检测启动与状态接口由视觉模块接入');document.getElementById('open-task').disabled=task.taskState!=='DRAFT';document.getElementById('open-task').onclick=async function(){try{await api.post('/api/task/'+id+'/open',{});location.reload();}catch(e){ui.toast(e.message,true);}};document.getElementById('archive-task').disabled=task.taskState==='ARCHIVED';document.getElementById('archive-task').onclick=async function(){try{await api.post('/api/task/'+id+'/archive',{});location.reload();}catch(e){ui.toast(e.message,true);}};}catch(e){document.getElementById('task-summary').innerHTML='<div class="callout">'+ui.escape(e.message)+'</div>';}
   var desktopTickets=[], selecting=false;
   var pickButton=document.getElementById('bridge-pick');
   var pasteButton;
@@ -331,7 +333,85 @@
   window.addEventListener('pagehide',function(){setSelecting(false);});
   document.getElementById('upload').onclick=async function(){var files=document.getElementById('upload-files').files;try{var rows;if(desktopTickets.length){var tokens=desktopTickets.map(function(file){return file.token;});await api.post('/api/upload/claim',{tickets:tokens});rows=await api.post('/api/upload-by-path',{taskId:Number(id),tickets:tokens,weatherCode:document.getElementById('weather').value});desktopTickets=[];updateSelectionLabel();}else{if(!files.length){ui.toast('先选择现场图片',true);return;}var form=new FormData();form.append('taskId',id);form.append('weatherCode',document.getElementById('weather').value);Array.prototype.forEach.call(files,function(file){form.append('files',file,file.name);});rows=await api.upload('/api/upload',form);}document.getElementById('upload-results').innerHTML='<div class="panel-body">'+rows.map(function(r){return '<div>'+ui.escape(r.fileName)+'　'+(r.ok?'<span class="pill">已保存，图片 #'+r.imageId+'</span>':'<span class="pill off">'+ui.escape(r.error)+'</span>')+'</div>';}).join('')+'</div>';ui.toast('上传结果已返回');}catch(e){ui.toast(e.message,true);}};}
   async function renderQueue(user){content.innerHTML=heading() +panel('当前成功轮次','<div class="panel-body" id="rows">读取中…</div>','零候选图片也会进入队列');try{var d=await api.get('/api/review/queue?page=1&size=100');document.getElementById('rows').innerHTML=d.list.length?'<div class="queue-list">'+d.list.map(function(r){return '<article class="queue-item"><img class="queue-thumb" src="/api/image/'+encodeURIComponent(r.imageId)+'/thumb" alt="现场图片"><div><strong>'+ui.escape(r.lineName)+' · 图片 #'+ui.escape(r.imageId)+'</strong><small>'+ui.date(r.capturedAt)+' · '+ui.escape(r.weatherCode)+' · 候选框 '+ui.escape(r.candidateCnt)+'</small></div><a class="button primary small" href="workbench.html?runId='+encodeURIComponent(r.runId)+'">'+(user.roleCode==='INSPECTOR'?'查看与补框':user.roleCode==='REVIEWER'?'开始复核':'查看画布')+'</a></article>';}).join('')+'</div>':ui.empty('队列为空。检测成功后，未复核图像会出现在这里。');}catch(e){document.getElementById('rows').innerHTML='<div class="callout">'+ui.escape(e.message)+'</div>';}}
-  async function renderModels(){content.innerHTML=heading('<button class="button primary" id="new-model">＋ 登记模型</button>')+panel('YOLO26n 模型训练','<div id="train-panel"></div>','CPLID · 单类整串检测')+'<div class="callout info" style="margin-bottom:14px">记录真实 ONNX 文件 SHA-256。未评估版本的 AP@0.5 留空。</div>'+panel('真实权重版本','<div id="rows"></div>','启用模型由管理员串行切换');window.mountTraining(document.getElementById('train-panel'));async function draw(){try{var rows=await api.get('/api/model/list');document.getElementById('rows').innerHTML=rows.length?table(['模型','版本','输入','权重 SHA-256','AP@0.5','状态',''],rows.map(function(r){return '<tr><td>'+text(r.modelCode)+'</td><td>'+text(r.modelVersion)+'</td><td>'+text(r.inputSize)+'</td><td><code>'+ui.escape(String(r.weightSha256||'').slice(0,16))+'…</code></td><td>'+text(r.map50)+'</td><td>'+ui.status(r.isActive==='Y'?'ACTIVE':'DISABLED')+'</td><td><button class="button small" data-model="'+r.modelId+'" data-active="'+r.isActive+'">'+(r.isActive==='Y'?'停用':'启用')+'</button></td></tr>';}).join('')):ui.empty('没有登记的模型。');}catch(e){ui.toast(e.message,true);}}document.getElementById('new-model').onclick=function(){modal('登记真实 ONNX 权重','<div class="field-grid"><label class="field">模型编号<input name="modelCode" required></label><label class="field">版本<input name="modelVersion" required></label><label class="field">输入尺寸<input name="inputSize" type="number" value="1280"></label><label class="field span-all">文件 SHA-256<input name="weightSha256" minlength="64" maxlength="64" required></label></div>',async function(b){b.modelKind='DET';b.isActive='N';if(!b.map50)b.map50=null;await api.post('/api/model/save',b);draw();});};document.getElementById('rows').onclick=async function(e){var b=e.target.closest('[data-model]');if(!b)return;try{await api.post('/api/model/toggle',{modelId:Number(b.dataset.model),isActive:b.dataset.active==='Y'?'N':'Y'});draw();}catch(err){ui.toast(err.message,true);}};await draw();}
+  async function renderModels() {
+    content.innerHTML=heading('<button class="button primary" id="new-model">＋ 登记模型</button>')+
+      panel('YOLO26n 模型训练','<div id="train-panel"></div>','CPLID · 单类整串检测')+
+      panel('真实权重版本','<div id="rows"></div>','<span id="model-mode"></span>');
+    window.mountTraining(document.getElementById('train-panel'));
+    const rows=document.getElementById('rows');
+    const register=document.getElementById('new-model');
+    let switching=false;
+    let engine;
+    if(window.insulatorBridge) {
+      try { engine=JSON.parse(window.insulatorBridge.appInfo()).engine; }
+      catch(error) { engine=null; }
+    }
+    const modes={
+      onnx:'当前使用 ONNX 推理。启用时校验权重，新发起的检测使用已启用版本。',
+      offline:'当前为离线演示模式，检测读取离线结果。要使用模型推理，请以 ONNX 模式启动。'
+    };
+    document.getElementById('model-mode').textContent=modes[engine] ||
+      '检测模式由启动配置决定。ONNX 模式下，新发起的检测使用已启用版本。';
+
+    async function draw() {
+      const versions=await api.get('/api/model/list');
+      rows.innerHTML=versions.length ? table(['模型','版本','输入','权重 SHA-256','mAP@0.5','状态',''],versions.map(function(r) {
+        const active=r.isActive==='Y';
+        return '<tr><td>'+text(r.modelCode)+'</td><td>'+text(r.modelVersion)+'</td><td>'+text(r.inputSize)+
+          '</td><td><code>'+ui.escape(String(r.weightSha256||'').slice(0,16))+'…</code></td><td>'+text(r.map50)+
+          '</td><td>'+ui.status(active?'ACTIVE':'DISABLED')+'</td><td><button class="button small" data-model="'+
+          text(r.modelId)+'" data-active="'+(active?'Y':'N')+'">'+(active?'停用':'启用')+'</button></td></tr>';
+      }).join('')) : ui.empty('没有登记的模型。');
+      return versions;
+    }
+    register.onclick=function() {
+      modal('登记真实 ONNX 权重','<div class="field-grid">'+
+        '<label class="field">模型编号<input name="modelCode" required></label>'+
+        '<label class="field">版本<input name="modelVersion" required></label>'+
+        '<label class="field">输入尺寸<input name="inputSize" type="number" value="1280"></label>'+
+        '<label class="field span-all">文件 SHA-256<input name="weightSha256" minlength="64" maxlength="64" required></label>'+
+        '</div>',async function(model) {
+        model.modelKind='DET';
+        model.isActive='N';
+        model.map50=null;
+        await api.post('/api/model/save',model);
+        try { await draw(); }
+        catch(error) { ui.toast('已登记，请刷新列表。'+error.message,true); }
+      });
+    };
+    rows.onclick=async function(event) {
+      const button=event.target.closest('[data-model]');
+      if(!button || switching) return;
+      const modelId=Number(button.dataset.model);
+      const isActive=button.dataset.active==='Y'?'N':'Y';
+      const action=isActive==='Y'?'启用':'停用';
+      switching=true;
+      register.disabled=true;
+      rows.querySelectorAll('[data-model]').forEach(item=>item.disabled=true);
+      button.textContent=action+'中…';
+      let posted=false;
+      try {
+        await api.post('/api/model/toggle',{modelId,isActive});
+        posted=true;
+        const versions=await draw();
+        const selected=versions.find(item=>Number(item.modelId)===modelId);
+        if(!selected || selected.isActive!==isActive) {
+          ui.toast('模型状态已变化，请核对最新列表。',true);
+          return;
+        }
+        ui.toast('已'+action+'版本 '+selected.modelVersion);
+      } catch(error) {
+        ui.toast((posted?'状态刷新失败，请重新打开模型页。':action+'失败。')+error.message,true);
+      } finally {
+        switching=false;
+        register.disabled=false;
+        button.textContent=action;
+        rows.querySelectorAll('[data-model]').forEach(item=>item.disabled=false);
+      }
+    };
+    try { await draw(); }
+    catch(error) { ui.toast(error.message,true); }
+  }
   async function renderAudit(){content.innerHTML=heading()+panel('操作事件','<div id="rows"></div>','按发生时间倒序');try{var d=await api.get('/api/audit/list?page=1&size=100');document.getElementById('rows').innerHTML=d.list.length?table(['时间','操作人','事件','对象类型','对象编号','详情'],d.list.map(function(r){return '<tr><td>'+ui.date(r.occurredAt)+'</td><td>'+text(r.actorId)+'</td><td>'+text(r.eventType)+'</td><td>'+text(r.targetType)+'</td><td>'+text(r.targetId)+'</td><td><details><summary>查看</summary><pre>'+ui.escape(r.detailJson)+'</pre></details></td></tr>';}).join('')):ui.empty('还没有业务操作记录。');}catch(e){document.getElementById('rows').innerHTML='<div class="callout">'+ui.escape(e.message)+'</div>';}}
   async function renderProfile(){
     content.innerHTML=heading('<button class="button" id="profile-logout">↗ 退出登录</button>')+'<div class="profile-layout"><div class="profile-main"><section class="profile-hero panel"><div class="profile-avatar" id="profile-avatar">U</div><div class="profile-identity"><span class="eyebrow">个人资料</span><h2 id="profile-name">正在读取…</h2><div class="profile-meta" id="profile-meta"></div></div><span class="status-pill active" id="profile-status">正常</span></section><section class="panel profile-panel"><div class="panel-head"><div><div class="panel-title">基本资料</div><div class="panel-sub">这里只修改你的个人姓名，账号和角色由系统管理。</div></div></div><form class="profile-form" id="profile-info-form"><label class="field">登录账号<input id="profile-username" disabled></label><label class="field">显示姓名<input name="displayName" id="profile-display-name" maxlength="64" required></label><div class="profile-actions"><span class="fineprint">姓名会立即同步到当前登录会话</span><button class="button primary" type="submit">保存资料</button></div><div class="login-message" id="profile-info-message" role="status"></div></form></section><section class="panel profile-panel"><div class="panel-head"><div><div class="panel-title">登录与安全</div><div class="panel-sub">修改密码前需要验证当前密码。新密码至少 8 位。</div></div><span class="security-mark">安全设置</span></div><form class="profile-form" id="profile-security-form"><label class="field">当前密码<input type="password" name="currentPassword" autocomplete="current-password" required></label><div class="field-grid"><label class="field">新密码<input type="password" name="newPassword" minlength="8" autocomplete="new-password" required></label><label class="field">确认新密码<input type="password" name="confirmPassword" minlength="8" autocomplete="new-password" required></label></div><div class="profile-actions"><span class="fineprint">修改成功后当前会话继续有效</span><button class="button primary" type="submit">更新密码</button></div><div class="login-message" id="profile-security-message" role="status"></div></form></section><div id="self-withdrawal"></div></div><aside class="profile-side"><section class="panel profile-panel"><div class="panel-head"><div><div class="panel-title">我的工作台</div><div class="panel-sub">与你的账号相关</div></div></div><div class="profile-stats" id="profile-stats"></div><div class="profile-links" id="profile-links"></div></section><section class="panel profile-panel"><div class="panel-head"><div><div class="panel-title">最近动态</div><div class="panel-sub">最近 5 条个人操作记录</div></div></div><div class="profile-activity" id="profile-activity"></div></section><div class="profile-note"><span>◈</span><div><strong>账号安全提示</strong><p>请勿与他人共用账号。密码仅保存在加密摘要中，系统不会显示已设置的密码。</p></div></div></aside></div><div id="profile-users"></div>';

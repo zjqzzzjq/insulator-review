@@ -12,6 +12,19 @@ window.mountTraining = function (container) {
     node.textContent = text;
     return node;
   }
+  const labels = {
+    'train/box_loss': '定位损失',
+    'metrics/precision(B)': '精确率',
+    'metrics/recall(B)': '召回率',
+    'metrics/mAP50(B)': 'mAP@0.5'
+  };
+  function addMetrics(record, title, metrics) {
+    if (!metrics) return;
+    const values = Object.keys(labels)
+      .filter(key => Number.isFinite(metrics[key]))
+      .map(key => labels[key] + ' ' + Number(metrics[key].toPrecision(8)));
+    if (values.length) record.appendChild(el('p', title + '　' + values.join('　')));
+  }
   function render(rows) {
     records.textContent = '';
     if (!rows.length) records.appendChild(el('p','还没有从本机桌面启动的训练。'));
@@ -28,11 +41,18 @@ window.mountTraining = function (container) {
         bar.max = run.batches;
         record.appendChild(bar);
       }
-      const metrics = run.metrics || {};
-      const labels = {'train/box_loss':'定位损失','metrics/precision(B)':'精确率','metrics/recall(B)':'召回率','metrics/mAP50(B)':'mAP@0.5'};
-      const values = Object.keys(labels).filter(k => Number.isFinite(metrics[k]))
-        .map(k => labels[k] + ' ' + metrics[k].toFixed(4));
-      if (values.length) record.appendChild(el('p',values.join('　')));
+      if (run.state === 'COMPLETED') {
+        // A one-epoch legacy run has only one possible source for best.pt.
+        const best = run.bestMetrics || (run.completed === 1 ? run.metrics : null);
+        const epoch = run.bestEpoch || (run.completed === 1 ? 1 : null);
+        const title = epoch ? '最佳权重（第 ' + epoch + ' 轮）' : '最佳权重';
+        if (best && run.completed === 1) addMetrics(record, title, Object.assign({}, run.metrics, best));
+        else if (best) addMetrics(record, title, best);
+        else record.appendChild(el('p', '该记录缺少最佳权重的验证指标。'));
+        if (run.completed !== 1) addMetrics(record, '末轮（第 ' + run.completed + ' 轮）', run.metrics);
+      } else if (run.completed) {
+        addMetrics(record, '第 ' + run.completed + ' 轮', run.metrics);
+      }
       if (run.error) record.appendChild(el('p',run.error));
       record.appendChild(el('small', run.weights ? '最佳权重：' + run.weights : '训练记录目录：' + run.directory));
       records.appendChild(record);

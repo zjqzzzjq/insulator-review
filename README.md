@@ -10,6 +10,8 @@
 2. 在仓库根目录打开 PowerShell，设置连接地址和项目账号。启动器会在需要时构建项目，并在终端隐藏输入数据库口令。
 3. 新装公开版第一次运行加 `-SetupAdmin`，按提示为桌面账号 `admin` 设置自己的登录密码。它只启用初始的锁定账号。已有可用账号时直接运行最后一行。
 
+旧库升级到本版时，在已完成 08 的项目库执行 `@db/09_model_map50.sql`。新库的 01 已包含此精度设置。旧训练缺少最佳权重指标时，启用工具会读取对应的 `best.pt`。保存到四位小数的历史值只能根据对应权重或原始记录恢复。
+
 ```powershell
 $env:DB_URL = 'jdbc:oracle:thin:@//localhost:1521/FREEPDB1'
 $env:DB_USERNAME = 'INSULATOR_APP'
@@ -69,7 +71,9 @@ $env:VISUAL_ENGINE = 'onnx'
 1. 按下方说明恢复数据图片。在已安装 PyTorch 的 Python 环境执行 `python -m pip install -r python/requirements.txt`。启动桌面前，在同一 PowerShell 设置 `$env:TRAINING_PYTHON = (Get-Command python).Source`。已有预训练权重时，将 `TRAINING_WEIGHTS` 设置为本机 `yolo26n.pt` 的绝对路径。
 2. 通过 `tools/start-desktop.ps1` 启动，用管理员打开「模型训练与版本」，填写轮数并开始训练。1 轮可检查流程，页面显示当前批次、验证指标和最佳权重路径。
 3. 保持桌面运行，在同一个 Python 环境中运行 `.\tools\use-latest-training.ps1`。如果训练用的 Python 已在系统 PATH 中，也可双击 `tools/使用最近训练的模型.cmd`。输入桌面管理员密码，核对轮数，输入 `Y`。工具会导出最近一次已完成训练的权重，校验 ONNX 并登记、启用该版本。
-4. 关闭桌面，再用 `tools/start-desktop.ps1` 启动。启动器会从同一数据目录读取模型选择；若之前手动指定了 `VISUAL_ENGINE`，请先在 PowerShell 执行 `Remove-Item Env:VISUAL_ENGINE -ErrorAction SilentlyContinue`。进入任务详情，点「检测」或「重新检测」。
+4. 在 ONNX 模式下，已登记的版本可在「模型训练与版本」直接启用。新发起的检测使用新版本，已经排队的检测沿用提交时的权重。首次从离线演示切换时，先清除显式离线配置（`Remove-Item Env:VISUAL_ENGINE -ErrorAction SilentlyContinue`），再用 `tools/start-desktop.ps1` 重启。进入任务详情，点「检测」或「重新检测」。
+
+启用时系统会核对 ONNX 文件哈希、输入尺寸和单类输出。手动登记的文件可按 `model/<完整 SHA-256>.onnx` 存入应用数据目录。训练页分别显示最佳权重的最终验证结果和末轮训练结果，登记版本使用前者。
 
 仓库提供 `python/dataset/data.yaml`、逐图 `manifest.json` 和 600 份整串标签。600 张原图在本地交付包中齐全。公开仓库从 CPLID 作者仓库获取原图，以清单 SHA-256 恢复既定分组：420 张训练、120 张验证、60 张测试，共 1,073 个整串框。248 张合成图仅在清单中标为演示用。[CPLID 项目](https://github.com/InsulatorData/InsulatorDataSet) · [下载匹配的上游 ZIP](https://github.com/InsulatorData/InsulatorDataSet/archive/1f6349f619237344d49905090ecf2704505394a4.zip)
 

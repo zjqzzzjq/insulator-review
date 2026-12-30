@@ -51,7 +51,10 @@ public class TaskController {
     }
     @GetMapping("/{id}")
     public Result<?> detail(@PathVariable long id) {
-        var tasks=jdbc.query("SELECT * FROM inspection_task WHERE task_id=?",(rs,n)->Rows.map(rs),id);
+        var tasks=jdbc.query("""
+                SELECT t.*, l.line_name FROM inspection_task t
+                JOIN power_line l ON l.line_id=t.line_id WHERE t.task_id=?
+                """,(rs,n)->Rows.map(rs),id);
         if(tasks.isEmpty())throw new BizException(404,"任务不存在");
         var progress=jdbc.query("SELECT * FROM v_task_progress WHERE task_id=?",(rs,n)->Rows.map(rs),id);
         var images=jdbc.query("SELECT i.image_id,i.file_key,i.thumb_key,i.pixel_width,i.pixel_height,i.captured_at,i.weather_code,i.quality_flag,c.run_id AS current_run_id,c.run_state,CASE WHEN v.review_id IS NULL THEN 'N' ELSE 'Y' END AS reviewed FROM inspection_image i LEFT JOIN (SELECT image_id,run_id,run_state,ROW_NUMBER() OVER(PARTITION BY image_id ORDER BY run_no DESC) rn FROM detection_run) c ON c.image_id=i.image_id AND c.rn=1 LEFT JOIN image_review v ON v.run_id=c.run_id WHERE i.task_id=? ORDER BY i.image_id",

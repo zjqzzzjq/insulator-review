@@ -80,12 +80,13 @@ CREATE TABLE model_version (
     model_kind    VARCHAR2(16 CHAR) DEFAULT 'DET' NOT NULL,
     input_size    NUMBER(5)         NOT NULL,
     weight_sha256 CHAR(64)          NOT NULL,
-    map50         NUMBER(5,4),
+    map50         NUMBER,
     is_active     CHAR(1)           DEFAULT 'Y' NOT NULL,
     registered_at TIMESTAMP(6)      DEFAULT SYSTIMESTAMP NOT NULL,
     CONSTRAINT pk_model PRIMARY KEY (model_id),
     CONSTRAINT uk_model_code UNIQUE (model_code, model_version),
     CONSTRAINT ck_model_kind CHECK (model_kind IN ('DET')),
+    CONSTRAINT ck_model_map50 CHECK (map50 BETWEEN 0 AND 1),
     CONSTRAINT ck_model_active CHECK (is_active IN ('Y','N'))
 );
 

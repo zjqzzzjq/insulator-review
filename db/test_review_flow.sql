@@ -31,8 +31,14 @@ BEGIN
     INSERT INTO inspection_task(task_code,line_id,owner_id,planned_date,task_state)
     VALUES(v_tag,v_line,v_user,sysdate,'REVIEWING') RETURNING task_id INTO v_task;
     expect(f_is_archivable(v_task) LIKE 'N:%','empty task');
-    INSERT INTO model_version(model_code,model_version,input_size,weight_sha256,is_active)
-    VALUES(v_tag,'fixture',1280,rpad('0',64,'0'),'N') RETURNING model_id INTO v_model;
+    INSERT INTO model_version(model_code,model_version,input_size,weight_sha256,is_active,map50)
+    VALUES(v_tag,'fixture',1280,rpad('0',64,'0'),'N',0.00002) RETURNING model_id INTO v_model;
+    SELECT COUNT(*) INTO v_count FROM model_version WHERE model_id=v_model AND map50=0.00002;
+    expect(v_count=1,'small nonzero model mAP50 preserved');
+    BEGIN
+        UPDATE model_version SET map50=1.00001 WHERE model_id=v_model;
+        raise_application_error(-20997,'Invalid model mAP50 accepted');
+    EXCEPTION WHEN OTHERS THEN IF SQLCODE<>-2290 THEN RAISE; END IF; END;
     INSERT INTO inspection_image(task_id,file_key,sha256,pixel_width,pixel_height,file_size,captured_at)
     VALUES(v_task,v_tag||'1',rpad('1',64,'1'),640,480,10,localtimestamp) RETURNING image_id INTO v_img;
     INSERT INTO inspection_image(task_id,file_key,sha256,pixel_width,pixel_height,file_size,captured_at)

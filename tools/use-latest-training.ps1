@@ -1,5 +1,6 @@
 ﻿[CmdletBinding()]
-param([switch]$CheckOnly, [int]$DesktopProcessId, [string]$AdminUser = 'admin')
+param([switch]$CheckOnly, [int]$DesktopProcessId, [string]$AdminUser = 'admin',
+      [Security.SecureString]$AdminPassword)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $python = if ($env:TRAINING_PYTHON) { $env:TRAINING_PYTHON } else { 'python' }
@@ -25,7 +26,7 @@ $port = Get-NetTCPConnection -State Listen -OwningProcess $windowPid | Where-Obj
 if (!$port) { throw '找不到桌面应用的本地端口。' }
 $base = "http://127.0.0.1:$port"
 $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
-$secret = Read-Host '请输入桌面管理员的登录密码' -AsSecureString
+$secret = if ($AdminPassword) { $AdminPassword.Copy() } else { Read-Host '请输入桌面管理员的登录密码' -AsSecureString }
 try {
     $null = Invoke-App '/api/auth/login' @{username=$AdminUser;password=[Net.NetworkCredential]::new('', $secret).Password}
 } finally { $secret.Dispose() }
@@ -39,16 +40,25 @@ if (!$CheckOnly) {
 }
 $dest = Join-Path $run.directory 'output/deployment'
 $manifest = Join-Path $dest 'versions.json'
+if ($env:TRAINING_PYTHONPATH) { $env:PYTHONPATH = $env:TRAINING_PYTHONPATH }
+$env:PYTHONUTF8 = '1'
+$bestScore = $run.bestMetrics.'metrics/mAP50(B)'
+if ($null -eq $bestScore -and $run.completed -eq 1) {
+    $bestScore = $run.metrics.'metrics/mAP50(B)'
+}
+if ($null -eq $bestScore) {
+    $checkpoint = & $python (Join-Path $project 'python/checkpoint_metrics.py') --weights $run.weights
+    if ($LASTEXITCODE -ne 0) { throw '读取最佳权重的验证指标失败，请检查 Python 环境和 best.pt。' }
+    $bestScore = ($checkpoint | ConvertFrom-Json).bestMetrics.'metrics/mAP50(B)'
+}
 if (!(Test-Path -LiteralPath $manifest)) {
-    if ($env:TRAINING_PYTHONPATH) { $env:PYTHONPATH = $env:TRAINING_PYTHONPATH }
-
-    $env:PYTHONUTF8 = '1'
     & $python (Join-Path $project 'python/export_onnx.py') --weights $run.weights --output $dest --smoke
     if ($LASTEXITCODE -ne 0) { throw '权重导出失败，请查看上方输出。' }
 }
 $record = @(Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json)[0]
 $digest = $record.weightSha256
-if ($digest -notmatch '^[0-9a-f]{64}$' -or $record.inputSize -ne 1280 -or $record.classes -ne 1 -or $record.file -ne "$digest.onnx") { throw 'ONNX 清单无效。' }
+if ($digest -notmatch '^[0-9a-f]{64}$' -or $record.inputSize -ne 1280 -or $record.classes -ne 1 -or
+    $record.file -ne "$digest.onnx" -or $record.checkpoint -ne 'best.pt') { throw '最佳权重的 ONNX 清单无效。' }
 $file = Join-Path $dest "$digest.onnx"
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $digest) { throw '权重文件校验失败。' }
 $dataRoot = Split-Path -Parent (Split-Path -Parent $run.directory)
@@ -57,16 +67,25 @@ $versions = Invoke-App '/api/model/list' $null
 $model = $versions | Where-Object { $_.weightSha256 -eq $digest } | Select-Object -First 1
 if ($CheckOnly) { Write-Host "校验通过。ONNX、训练记录及本机管理员连接均正常。"; return }
 if (!$model) {
-    $id = Invoke-App '/api/model/save' @{modelCode='YOLO26n-CPLID';modelVersion=$record.modelVersion;inputSize=1280;modelKind='DET';weightSha256=$digest;map50=$run.metrics.'metrics/mAP50(B)';isActive='N'}
-} else { $id = $model.modelId }
+    $id = Invoke-App '/api/model/save' @{
+        modelCode='YOLO26n-CPLID'; modelVersion=$record.modelVersion; inputSize=1280
+        modelKind='DET'; weightSha256=$digest; map50=$bestScore; isActive='N'
+    }
+} elseif ($null -ne $bestScore -and $model.map50 -ne $bestScore) {
+    $id = Invoke-App '/api/model/save' @{
+        modelId=$model.modelId; modelCode=$model.modelCode; modelVersion=$model.modelVersion
+        inputSize=$model.inputSize; modelKind=$model.modelKind; weightSha256=$digest; map50=$bestScore
+    }
+} else {
+    $id = $model.modelId
+}
 $encoding = New-Object Text.UTF8Encoding($true)
 $priorPath = if (Test-Path -LiteralPath $pointer) { [IO.File]::ReadAllText($pointer) }
 try {
     [IO.File]::WriteAllText($pointer,$file,$encoding)
     $null = Invoke-App '/api/model/toggle' @{modelId=$id;isActive='Y'}
 } catch {
-
     if ($priorPath) { [IO.File]::WriteAllText($pointer,$priorPath,$encoding) } elseif (Test-Path -LiteralPath $pointer) { Remove-Item -LiteralPath $pointer }
     throw
 }
-Write-Host "已启用 $($record.modelVersion)。请关闭桌面软件窗口，从原快捷方式重新打开，再进入任务详情点击「检测」或「重新检测」。"
+Write-Host "已启用版本 $($record.modelVersion)。ONNX 模式下可直接发起检测。首次从离线模式切换时，请用启动器重新打开软件。"

@@ -31,8 +31,10 @@ try {
     $visualArgs = @()
     if (-not $env:VISUAL_ENGINE -and (Test-Path -LiteralPath $selection)) {
         $modelPath = (Get-Content -LiteralPath $selection -Raw -Encoding UTF8).Trim()
-        if (!(Test-Path -LiteralPath $modelPath -PathType Leaf)) { throw "Selected ONNX model is missing: $modelPath" }
-        $visualArgs = @('-Dvisual.engine=onnx', "-Dvisual.model-path=$modelPath")
+        $visualArgs = @('-Dvisual.engine=onnx')
+        if ($modelPath -and (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
+            $visualArgs += "-Dvisual.model-path=$modelPath"
+        }
     }
     & $java @visualArgs -cp 'desktop/target/desktop-1.0.0.jar;desktop/target/dist/*' com.insulator.desktop.DesktopMain
     if ($LASTEXITCODE -ne 0) { throw 'Desktop application failed to start.' }

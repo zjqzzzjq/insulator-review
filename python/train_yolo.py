@@ -2,11 +2,20 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 import time
 from pathlib import Path
 
 import yaml
+
+
+def validation_metrics(values):
+    return {
+        key: float(values[key])
+        for key in ("metrics/precision(B)", "metrics/recall(B)", "metrics/mAP50(B)")
+        if values.get(key) is not None and 0 <= float(values[key]) <= 1
+    }
 
 
 def read_dataset(path: Path) -> dict:
@@ -48,10 +57,18 @@ def train(args, report):
         "groupManifestSha256": hashlib.sha256(group_manifest.read_bytes()).hexdigest() if group_manifest.is_file() else None,
         "weights": args.weights, **settings}, indent=2), encoding="utf-8")
 
+    best_epoch = None
     if args.status_file:
         batch = 0
         pending_epoch = None
         last_update = 0.0
+
+        def model_saved(trainer):
+            nonlocal best_epoch
+            # Ultralytics writes best.pt on fitness ties too, including a score of zero.
+            if trainer.best_fitness == trainer.fitness:
+                best_epoch = trainer.epoch + 1
+
         def epoch_start(trainer):
             nonlocal batch, pending_epoch
             batch = 0
@@ -72,21 +89,25 @@ def train(args, report):
             # Ultralytics also calls this hook after revalidating best.pt.
             if pending_epoch is None:
                 return
-            metrics = {**trainer.label_loss_items(trainer.tloss), **trainer.metrics}
-            report(completed=pending_epoch, metrics={
-                key: float(value) for key, value in metrics.items()
-                if key in {"train/box_loss", "metrics/precision(B)", "metrics/recall(B)", "metrics/mAP50(B)"}
-                and value is not None and float("-inf") < float(value) < float("inf")})
+            metrics = validation_metrics(trainer.metrics)
+            loss = trainer.label_loss_items(trainer.tloss).get("train/box_loss")
+            if loss is not None and math.isfinite(float(loss)):
+                metrics["train/box_loss"] = float(loss)
+            report(completed=pending_epoch, metrics=metrics)
             pending_epoch = None
 
+        model.add_callback("on_model_save", model_saved)
         model.add_callback("on_train_epoch_start", epoch_start)
         model.add_callback("on_train_batch_end", batch_end)
         model.add_callback("on_fit_epoch_end", epoch_end)
-    model.train(data=str(effective), **settings)
+    result = model.train(data=str(effective), **settings)
     best = output / "train/weights/best.pt"
     if not best.is_file():
         raise RuntimeError("训练结束但未生成 best.pt，请检查训练日志")
-    report(state="COMPLETED", weights=str(best))
+    # The final validator evaluates best.pt. Keep the last training epoch's metrics separate.
+    final_validation = getattr(result, "results_dict", result) or {}
+    report(state="COMPLETED", weights=str(best), bestEpoch=best_epoch,
+           bestMetrics=validation_metrics(final_validation))
 
 
 def main():

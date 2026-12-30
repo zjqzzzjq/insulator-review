@@ -65,8 +65,7 @@ public class DetectionScheduler {
             if (job.resultSource().equals("ONLINE")) {
                 Path actual=path.toRealPath();
                 if (!actual.startsWith(root.toRealPath())) throw new VisualException("非法图像路径");
-                onnx.verifyWeights(job.weightSha256());
-                boxes=onnx.detect(actual,params);
+                boxes=onnx.detectWithWeights(job.weightSha256(),actual,params);
             } else {
                 boxes=offline.detect(path,params);
             }

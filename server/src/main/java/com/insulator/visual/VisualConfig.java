@@ -17,10 +17,12 @@ public class VisualConfig {
     @Bean(destroyMethod="close")
     public OnnxYoloDetector onnxYoloDetector(
             @Value("${visual.model-path:${app.file-root}/model/yolo26n-insulator.onnx}") String path,
+            @Value("${app.file-root}") String dataRoot,
+            @Value("${training.project:.}") String project,
             @Value("${visual.input-size:1280}") int inputSize,
             @Value("${visual.estimate-sheds:false}") boolean estimateSheds) {
         if (inputSize!=1280) throw new IllegalArgumentException("部署模型固定使用 1280 像素输入");
-        return new OnnxYoloDetector(Path.of(path),estimateSheds);
+        return new OnnxYoloDetector(Path.of(path),estimateSheds,Path.of(dataRoot),Path.of(project));
     }
 
     @Bean(destroyMethod="") @Primary
