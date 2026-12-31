@@ -3,14 +3,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-async function modelsPage({ training = [], engine = 'onnx', post } = {}) {
+async function modelsPage({ training = [], engine = 'onnx', post, device = {}, clock } = {}) {
   const later = () => new Promise(resolve => setImmediate(resolve));
   const button = { dataset: { model: '2', active: 'N' }, closest() { return this; } };
   const elements = {
     rows: { querySelectorAll() { return [button]; } },
-    'train-panel': { querySelector(selector) { return elements[selector]; } },
+    'train-panel': { isConnected: !!clock, querySelector(selector) { return elements[selector]; } },
     form: { querySelector() { return {}; } },
     '#train-note': {},
+    '#device-status': {}, '#gpu-name': {}, '#gpu-cuda': {}, '#gpu-memory': {},
+    '#gpu-load': {}, '#gpu-meter': {}, '#gpu-info': {},
     '#train-records': { children: [], appendChild(child) { this.children.push(child); } }
   };
   const document = {
@@ -26,6 +28,7 @@ async function modelsPage({ training = [], engine = 'onnx', post } = {}) {
     async get(url) {
       if (url === '/api/auth/me') return { roleCode: 'ADMIN' };
       if (url === '/api/training') return training;
+      if (url === '/api/training/device') return device;
       assert.equal(url, '/api/model/list');
       return versions;
     },
@@ -40,7 +43,7 @@ async function modelsPage({ training = [], engine = 'onnx', post } = {}) {
   };
   const window = new EventTarget();
   window.insulatorBridge = { appInfo() { return JSON.stringify({ engine }); } };
-  const context = vm.createContext({ document, window, api, clearTimeout });
+  const context = vm.createContext({ document, window, api, clearTimeout, ...clock });
   const toasts = [];
   for (const script of ['ui', 'training', 'app']) {
     const path = require.resolve('../../main/resources/static/app/js/' + script + '.js');
@@ -50,7 +53,7 @@ async function modelsPage({ training = [], engine = 'onnx', post } = {}) {
   }
   await later();
   return {
-    button, elements, toasts,
+    button, elements, toasts, window,
     click() { return elements.rows.onclick({ target: button }); },
     records: elements['#train-records'].children.map(record =>
       record.children.map(child => child.textContent).join('\n'))
@@ -63,6 +66,47 @@ function run(epochs, map50) {
     completed: epochs, epochs, metrics: { 'metrics/mAP50(B)': map50, 'train/box_loss': 1.2 }
   };
 }
+
+test('GPU information replaces device codes and shows live zero values', async () => {
+  const { elements, records } = await modelsPage({
+    training: [{ ...run(50, .98), device:'cuda:0' }],
+    device: { device:'gpu', name:'Laptop GPU', cuda:'12.8', usedMiB:3256, totalMiB:8151, utilization:0 }
+  });
+  assert.doesNotMatch(records[0], /cuda:0/);
+  assert.match(records[0], /GPU/);
+  assert.equal(elements['#device-status'].textContent, 'GPU 加速已启用');
+  assert.equal(elements['#gpu-name'].textContent, 'Laptop GPU');
+  assert.equal(elements['#gpu-cuda'].textContent, '12.8');
+  assert.equal(elements['#gpu-memory'].textContent, '3.18 / 8 GB');
+  assert.equal(elements['#gpu-load'].textContent, '0%');
+});
+
+test('CPU and unavailable GPU counters do not pretend to be real measurements', async () => {
+  const cpu = await modelsPage({ device:{device:'cpu'} });
+  assert.match(cpu.elements['#device-status'].textContent, /CPU/);
+  assert.equal(cpu.elements['#gpu-info'].hidden, true);
+  const gpu = await modelsPage({ device:{device:'gpu', name:'GPU'} });
+  assert.equal(gpu.elements['#gpu-load'].textContent, '暂不可用');
+  assert.equal(gpu.elements['#gpu-memory'].textContent, '暂不可用');
+});
+
+test('completed jobs keep the live meter refreshing until the page closes', async () => {
+  const device = { device:'gpu', utilization:12 };
+  const timers = new Map();
+  const clock = {
+    setTimeout(fn, ms) { timers.set(fn, ms); return fn; },
+    clearTimeout(fn) { timers.delete(fn); }
+  };
+  const page = await modelsPage({ device, clock, training:[run(50, .98)] });
+  assert.equal(page.elements['#gpu-meter'].value, 12);
+  assert.deepEqual([...timers.values()], [2000]);
+  device.utilization = 87;
+  await [...timers.keys()][0]();
+  assert.equal(page.elements['#gpu-load'].textContent, '87%');
+  assert.equal(page.elements['#gpu-meter'].value, 87);
+  page.window.dispatchEvent(new Event('pagehide'));
+  assert.equal(timers.size, 0);
+});
 
 test('training displays the best checkpoint separately from the last epoch, including small mAP', async () => {
   const { elements, records } = await modelsPage({ training: [

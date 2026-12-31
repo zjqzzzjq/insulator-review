@@ -22,6 +22,7 @@ public class TrainingController {
     private final Path project, jobs;
     private final String python, weights;
     private final ObjectMapper json;
+    private final TrainingDevice.Monitor monitor;
 
     public TrainingController(ObjectMapper json, @Value("${app.file-root}") String dataRoot,
                               @Value("${training.project:.}") String project,
@@ -32,6 +33,12 @@ public class TrainingController {
         this.jobs = Path.of(dataRoot).toAbsolutePath().resolve("training");
         this.python = python;
         this.weights = weights;
+        this.monitor = new TrainingDevice.Monitor(json, python);
+    }
+
+    @GetMapping("/device")
+    public Result<TrainingDevice> device() {
+        return Result.ok(monitor.sample());
     }
 
     @GetMapping
@@ -97,10 +104,7 @@ public class TrainingController {
                     "--epochs", String.valueOf(request.epochs()), "--batch", "4", "--workers", "0", "--device", "auto",
                     "--status-file", dir.resolve("progress.json").toString());
             command.directory(dir.toFile()).redirectErrorStream(true).redirectOutput(dir.resolve("training.log").toFile());
-            command.environment().put("PYTHONUTF8", "1");
-            command.environment().remove("DB_PASSWORD");
-            String libraries = System.getenv("TRAINING_PYTHONPATH");
-            if (libraries != null) command.environment().put("PYTHONPATH", libraries);
+            TrainingDevice.configurePython(command);
             Process process;
             try {
                 process = command.start();

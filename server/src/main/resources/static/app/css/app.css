@@ -40,3 +40,20 @@
 .audit-detail-body dt{color:#61736c}.audit-detail-body dd{margin:0;color:#203c32}.audit-detail-body .box-actions{flex-wrap:wrap}
 body[data-page="audit"] table{font-size:13px}body[data-page="audit"] th{font-size:12px}
 body[data-page="audit"] td{vertical-align:top}body[data-page="audit"] .pill{font-size:12px}
+#train-form{padding:0 0 14px;border:0;align-items:flex-end}
+#train-form .field{margin:0;max-width:180px}
+#train-form input{width:100%}
+.training-device{padding:13px 17px;background:#f6faf9;border:1px solid #dceae6;border-radius:9px;font-size:13px;font-variant-numeric:tabular-nums}
+.training-device .device-row{display:grid;grid-template-columns:94px minmax(0,1fr);align-items:center;gap:12px;min-height:29px}
+.training-device .device-row>span,.training-device small{color:#546976}
+.training-device b{font-weight:600;overflow-wrap:anywhere}
+.training-device .device-enabled{color:#117149;display:flex;align-items:center;gap:8px}
+.training-device .device-enabled:before{content:"";width:9px;height:9px;border-radius:50%;background:#20a668;box-shadow:0 0 0 3px #ddf3e7}
+.training-device .gpu-usage{display:flex;align-items:center;gap:12px}
+.training-device .gpu-usage b{min-width:40px}
+.training-device progress{width:170px;max-width:65%;height:7px;appearance:none;-webkit-appearance:none;border:0;border-radius:6px;overflow:hidden;accent-color:var(--accent)}
+.training-device progress::-webkit-progress-bar{background:#dceae6}
+.training-device progress::-webkit-progress-value{background:var(--accent);transition:width .25s}
+.training-device small{display:block;font-size:11px;margin-top:6px}
+#train-panel .panel-sub{font-size:12px;margin:10px 0}
+#train-records article{padding:16px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}

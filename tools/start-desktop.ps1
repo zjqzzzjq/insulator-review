@@ -13,7 +13,7 @@ try {
         & $maven -B package
         if ($LASTEXITCODE -ne 0) { throw 'Maven build failed.' }
     }
-    if (-not $env:DB_URL) { $env:DB_URL = 'jdbc:oracle:thin:@//localhost:1521/FREEPDB1' }
+    if (-not $env:DB_URL) { $env:DB_URL = 'jdbc:oracle:thin:@//localhost:1521/orclpdb' }
     if (-not $env:DB_USERNAME) { $env:DB_USERNAME = 'INSULATOR_APP' }
     if (-not $env:DB_PASSWORD) {
         $secret = Read-Host "Oracle schema password for $env:DB_USERNAME" -AsSecureString

@@ -1,9 +1,58 @@
 window.mountTraining = function (container) {
-  container.innerHTML = '<div class="panel-body"><form id="train-form" class="toolbar"><label class="field">训练轮数（1–80）<input id="train-epochs" type="number" min="1" max="80" step="1" value="50" required></label><button class="button primary" type="submit">开始训练</button></form><p class="panel-sub">1 轮可检查流程，50 轮用于正式训练。指标来自验证集。训练完成后可导出 best.pt 供检测使用。</p><div id="train-note" role="status"></div><div id="train-records"></div></div>';
+  container.innerHTML = `<div class="panel-body">
+    <form id="train-form" class="toolbar">
+      <label class="field">训练轮数（1–80）<input id="train-epochs" type="number" min="1" max="80" step="1" value="50" required></label>
+      <button class="button primary" type="submit">开始训练</button>
+    </form>
+    <section class="training-device" aria-label="本机训练设备">
+      <div class="device-row"><span>训练设备</span><strong id="device-status" role="status">正在读取训练环境…</strong></div>
+      <div id="gpu-info" hidden>
+        <div class="device-row"><span>显卡型号</span><b id="gpu-name"></b></div>
+        <div class="device-row"><span>CUDA 版本</span><b id="gpu-cuda" title="训练环境中 PyTorch 使用的 CUDA 版本"></b></div>
+        <div class="device-row"><span>显存占用</span><b id="gpu-memory"></b></div>
+        <div class="device-row"><span>GPU 利用率</span><div class="gpu-usage"><b id="gpu-load"></b><progress id="gpu-meter" max="100" aria-label="GPU 利用率"></progress></div></div>
+        <small>显存和利用率为整张显卡的实时数据，每 2 秒刷新。</small>
+      </div>
+    </section>
+    <p class="panel-sub">1 轮可检查流程，50 轮用于正式训练。指标来自验证集。训练完成后可导出 best.pt 供检测使用。</p>
+    <div id="train-note" role="status"></div><div id="train-records"></div></div>`;
   const form = container.querySelector('form');
   const button = form.querySelector('button');
   const note = container.querySelector('#train-note');
   const records = container.querySelector('#train-records');
+  const status = container.querySelector('#device-status');
+  const info = container.querySelector('#gpu-info');
+  let deviceTimer, stopped = false;
+  function showDevice(data) {
+    const gpu = data.device === 'gpu';
+    const label = gpu ? 'GPU 加速已启用' : data.device === 'cpu' ? '使用 CPU 训练' : '暂时无法读取训练设备';
+    if (status.textContent !== label) status.textContent = label;
+    status.className = gpu ? 'device-enabled' : '';
+    info.hidden = !gpu;
+    if (!gpu) return;
+    const unavailable = '暂不可用';
+    container.querySelector('#gpu-name').textContent = data.name || unavailable;
+    container.querySelector('#gpu-cuda').textContent = data.cuda || unavailable;
+    const total = data.totalMiB / 1024;
+    const capacity = Math.abs(total - Math.round(total)) < 0.1 ? Math.round(total) : total.toFixed(2);
+    container.querySelector('#gpu-memory').textContent = Number.isFinite(data.usedMiB) && total > 0
+      ? (data.usedMiB / 1024).toFixed(2) + ' / ' + capacity + ' GB' : unavailable;
+    const measured = Number.isFinite(data.utilization);
+    container.querySelector('#gpu-load').textContent = measured ? data.utilization + '%' : unavailable;
+    const meter = container.querySelector('#gpu-meter');
+    meter.hidden = !measured;
+    if (measured) meter.value = data.utilization;
+  }
+  async function refreshDevice() {
+    if (stopped) return;
+    let data = {};
+    if (!document.hidden) {
+      try { data = await api.get('/api/training/device'); } catch (error) { /* Retry independently of training. */ }
+      if (stopped) return;
+      showDevice(data);
+    }
+    if (container.isConnected) deviceTimer = setTimeout(refreshDevice, 2000);
+  }
   const states = { STARTING:'正在准备数据和模型', RUNNING:'训练中', COMPLETED:'已完成', FAILED:'失败' };
   let timer, sending = false, serial = 0, busy = true;
   button.disabled = true;
@@ -32,8 +81,9 @@ window.mountTraining = function (container) {
       const record = document.createElement('article');
       record.className = 'panel-body';
       record.appendChild(el('strong',new Date(run.started).toLocaleString() + ' · ' + states[run.state]));
+      const method = /^cuda/i.test(run.device) ? 'GPU 加速' : /^cpu/i.test(run.device) ? 'CPU 训练' : '';
       record.appendChild(el('p','已完成 ' + (run.completed || 0) + ' / ' + run.epochs + ' 轮' +
-        (run.device ? ' · ' + run.device : '')));
+        (method ? ' · ' + method : '')));
       if (run.state === 'RUNNING' && run.batches) {
         record.appendChild(el('div','第 ' + run.epoch + ' 轮，训练批次 ' + run.batch + ' / ' + run.batches));
         const bar = document.createElement('progress');
@@ -89,6 +139,12 @@ window.mountTraining = function (container) {
       await refresh();
     }
   };
-  window.addEventListener('pagehide', () => { ++serial; clearTimeout(timer); }, { once:true });
+  window.addEventListener('pagehide', () => {
+    stopped = true;
+    ++serial;
+    clearTimeout(timer);
+    clearTimeout(deviceTimer);
+  }, { once:true });
+  refreshDevice();
   refresh();
 };

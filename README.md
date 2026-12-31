@@ -36,7 +36,7 @@ java -cp "desktop/target/desktop-1.0.0.jar;desktop/target/dist/*" com.insulator.
 |---|---|
 | 准备账号和模型 | 用管理员登录，在「用户管理」创建复核员。在「模型版本」登记模型编号 `YOLO26N-SMOKE`、版本 `smoke-1`、输入尺寸 `1280`。SHA-256 使用下方清单中的 `weightSha256`，登记后启用该模型。 |
 | 上传图片 | 在「巡检任务」打开草稿任务并开始巡检，在资源管理器选中一张 JPG（例如 640×480）并按 Ctrl+C，回到任务页点「粘贴已复制的图片文件」→「上传所选图片」。记下表中的图片 ID。页面也提供「桌面选择文件」入口。 |
-| 检测 | 默认 `VISUAL_ENGINE=offline`。先按下方示例准备该图的 JSON，再在任务详情点击单图检测或「检测本任务」，等状态变为完成。 |
+| 检测 | 桌面端发现数据目录中的 `model/yolo26n-insulator.onnx` 或 `selected-onnx.txt` 时自动使用 ONNX 推理，并校验已启用版本的权重。需要离线演示时显式设置 `VISUAL_ENGINE=offline`，按下方示例准备该图的 JSON。 |
 | 复核与归档 | 换复核员登录，在「复核队列」打开该图，保留示例框并提交「存在绝缘子串」。再用管理员或巡检员归档任务。管理员可在「操作审计」查看记录。 |
 
 [单类流程验证模型与 SHA-256 清单](artifacts/smoke-singleclass/versions.json)
